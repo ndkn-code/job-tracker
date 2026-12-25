@@ -63,11 +63,61 @@ test("by site", async () => {
   ]);
 });
 
-test("by outreach", async () => {
-  expect(await db.query(`select has_outreach, ${COLUMNS} from metric_by_outreach order by 1`)).toEqual([
-    { has_outreach: false, applied: 9, replied: 3, positive: 3, rate: null },
-    { has_outreach: true, applied: 2, replied: 2, positive: 1, rate: null },
+test("by referral and outreach: a referral wins", async () => {
+  expect(await db.query(`select contact, ${COLUMNS} from metric_by_outreach order by 1`)).toEqual([
+    { contact: "none", applied: 8, replied: 2, positive: 2, rate: null },
+    { contact: "outreach", applied: 1, replied: 1, positive: 1, rate: null },
+    { contact: "referral", applied: 2, replied: 2, positive: 1, rate: null },
   ]);
+});
+
+test("by resume: both labels on job 4 count as not recorded", async () => {
+  expect(await db.query(`select resume, ${COLUMNS} from metric_by_resume order by 1`)).toEqual([
+    { resume: "master", applied: 1, replied: 0, positive: 0, rate: null },
+    { resume: "not_recorded", applied: 8, replied: 5, positive: 4, rate: null },
+    { resume: "tailored", applied: 2, replied: 0, positive: 0, rate: null },
+  ]);
+});
+
+test("by speed", async () => {
+  // Real hours: 3 is 17.5 hours, although the next day, and 9 is exactly 48. Unknown: 6 (posted after applying),
+  // 7 and 15 (cannot be read), 8 (no applied date), 10 (no line).
+  expect(await db.query(`select speed, ${COLUMNS} from metric_by_speed order by speed collate "C"`)).toEqual([
+    { speed: "over_7d", applied: 1, replied: 1, positive: 1, rate: null },
+    { speed: "unknown", applied: 5, replied: 2, positive: 2, rate: null },
+    { speed: "within_24h", applied: 2, replied: 0, positive: 0, rate: null },
+    { speed: "within_48h", applied: 2, replied: 1, positive: 1, rate: null },
+    { speed: "within_7d", applied: 1, replied: 1, positive: 0, rate: null },
+  ]);
+  expect(await db.query(`select known::int, no_posted_date::int, no_applied_date::int, within_48h::int, within_48h_replied::int,
+    within_48h_reply_rate, median_days from metric_speed_totals`)).toEqual([
+    { known: 6, no_posted_date: 4, no_applied_date: 1, within_48h: 4, within_48h_replied: 1, within_48h_reply_rate: null, median_days: null },
+  ]);
+});
+
+const T = "2026-03-10T15:00:00Z";
+test.each([
+  // Both times known: real hours, and each limit belongs to the shorter bucket.
+  ["2026-03-10", T, "2026-03-10", T, "within_24h"],
+  ["2026-03-09", "2026-03-09T15:00:00Z", "2026-03-10", T, "within_24h"],
+  ["2026-03-09", "2026-03-09T14:59:59Z", "2026-03-10", T, "within_48h"],
+  ["2026-03-08", "2026-03-08T15:00:00Z", "2026-03-10", T, "within_48h"],
+  ["2026-03-08", "2026-03-08T14:59:59Z", "2026-03-10", T, "within_7d"],
+  ["2026-03-03", "2026-03-03T15:00:00Z", "2026-03-10", T, "within_7d"],
+  ["2026-03-03", "2026-03-03T14:59:59Z", "2026-03-10", T, "over_7d"],
+  ["2026-03-10", "2026-03-10T15:00:01Z", "2026-03-10", T, "unknown"],
+  // A date on either side: calendar days.
+  ["2026-03-10", null, "2026-03-10", null, "within_24h"],
+  ["2026-03-10", null, "2026-03-10", T, "within_24h"],
+  ["2026-03-09", "2026-03-09T23:00:00Z", "2026-03-10", null, "within_48h"],
+  ["2026-03-08", null, "2026-03-10", null, "within_7d"],
+  ["2026-03-03", null, "2026-03-10", null, "within_7d"],
+  ["2026-03-02", null, "2026-03-10", null, "over_7d"],
+  ["2026-03-11", null, "2026-03-10", null, "unknown"],
+  [null, null, "2026-03-10", T, "unknown"],
+  ["2026-03-10", T, null, null, "unknown"],
+])("speed of posted %s %s, applied %s %s is %s", async (postedOn, postedAt, appliedOn, appliedAt, speed) => {
+  expect(await db.query("select application_speed($1::date, $2::timestamptz, $3::date, $4::timestamptz) as speed", [postedOn, postedAt, appliedOn, appliedAt])).toEqual([{ speed }]);
 });
 
 test("follow-up list starts at exactly 14 days, oldest first", async () => {

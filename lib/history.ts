@@ -1,14 +1,8 @@
 import type { Db } from "./db.ts";
-import { todayAt } from "./dates.ts";
+import { isRealDay, todayAt } from "./dates.ts";
 import { STATUSES } from "./transform.ts";
 
 export type HistoryRow = { line: number; identifier: string; status: string; changed_on: string };
-
-function isRealDay(s: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
-  const d = new Date(`${s}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
-}
 
 /** Parses `identifier,status,changed_on`. Errors name the line, never its contents. */
 export function parseHistory(csv: string, today = todayAt(Date.now())): HistoryRow[] {

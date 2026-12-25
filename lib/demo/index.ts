@@ -6,6 +6,7 @@ import data from "./snapshot.json" with { type: "json" };
 export function demoSnapshot(now = Date.now()): Snapshot {
   const shift = daysBetween(data.today, todayAt(now));
   const move = (day: string | null) => (day === null ? null : addDays(day, shift));
+  const moveTime = (time: string | null) => (time === null ? null : new Date(Date.parse(time) + shift * 86_400_000).toISOString());
   const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
   const runs = Array.from({ length: 12 }, (_, i): SyncRun => {
     const failed = i === 5;
@@ -21,6 +22,11 @@ export function demoSnapshot(now = Date.now()): Snapshot {
       applied_on: move(j.applied_on),
       follow_up_on: move(j.follow_up_on),
       first_reply_on: move(j.first_reply_on),
+      posted_on: move(j.posted_on),
+      posted_at: moveTime(j.posted_at),
+      applied_at: moveTime(j.applied_at),
+      added_on: move(j.added_on),
+      changes: j.changes.map((c) => ({ ...c, on: addDays(c.on, shift) })),
       history: j.history.map((h) => ({ ...h, on: addDays(h.on, shift) })),
     })),
     runs,

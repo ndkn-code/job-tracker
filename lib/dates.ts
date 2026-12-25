@@ -7,6 +7,13 @@ export const addDays = (day: string, n: number) => new Date(ms(day) + n * DAY_MS
 export const daysBetween = (from: string, to: string) => Math.round((ms(to) - ms(from)) / DAY_MS);
 /** Monday of that week, like date_trunc('week') in Postgres. */
 export const weekStart = (day: string) => addDays(day, -((new Date(ms(day)).getUTCDay() + 6) % 7));
+/** A day that exists, written as YYYY-MM-DD. */
+export function isRealDay(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+}
+/** The calendar day in Chicago. */
 export const todayAt = (now: number) => new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(now);
 
 const part = (options: Intl.DateTimeFormatOptions) => {
@@ -16,6 +23,9 @@ const part = (options: Intl.DateTimeFormatOptions) => {
 export const numericDate = part({ year: "numeric", month: "2-digit", day: "2-digit" });
 export const shortDate = part({ month: "short", day: "numeric" });
 export const longDate = part({ weekday: "long", month: "long", day: "numeric" });
+
+const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: TIME_ZONE });
+export const chicagoTime = (iso: string) => clock.format(Date.parse(iso));
 
 export function ago(then: number, now: number): string {
   const minutes = Math.max(0, Math.round((now - then) / 60_000));

@@ -10,7 +10,8 @@ export type SyncResult =
 const ITEMS = `
   select * from jsonb_to_recordset($1::text::jsonb) as i (
     id uuid, identifier text, company text, role text, location text, status text, tracks jsonb,
-    site text, outreach text, applied_on date, is_backfilled boolean, is_reference boolean)`;
+    site text, outreach text, applied_on date, posted_on date, posted_at timestamptz,
+    applied_at timestamptz, resume text, referral boolean, is_backfilled boolean, is_reference boolean)`;
 
 /** Claims the single running slot, or returns null when another sync holds it. */
 async function claimRun(db: Db): Promise<string | null> {
@@ -41,24 +42,47 @@ async function save(db: Db, runId: string, snapshot: PlaneSnapshot): Promise<num
         where not i.is_reference and a.status <> i.status`,
       params: [items, runId],
     },
+    // Only for jobs whose facts were read before. What a job holds the first time is a baseline, not a change.
     {
       text: `with items as (${ITEMS})
+        insert into fact_changes (application_id, fact, from_value, to_value, changed_on, sync_run_id)
+        select a.id, c.fact, c.old, c.new, app_today(), $2::bigint
+        from items i join applications a on a.id = i.id
+        cross join lateral (values
+          (1, 'referral', case when a.referral then 'yes' end, case when i.referral then 'yes' end),
+          (2, 'resume', a.resume, i.resume),
+          (3, 'outreach', nullif(a.outreach, 'none'), nullif(i.outreach, 'none'))
+        ) as c (position, fact, old, new)
+        where not i.is_reference and a.facts_since is not null and c.old is distinct from c.new
+        order by a.id, c.position`,
+      params: [items, runId],
+    },
+    // A job is "added" only if earlier runs already kept this record. The first run finds old jobs, not new ones.
+    {
+      text: `with items as (${ITEMS}),
+        recording as (select exists (select 1 from applications where facts_since is not null) as begun)
         insert into applications as a (id, identifier, company, role, location, status, tracks, site,
-                                       outreach, applied_on, is_backfilled)
+                                       outreach, applied_on, is_backfilled, posted_on, posted_at, applied_at,
+                                       resume, referral, facts_since, added_on)
         select id, identifier, company, role, location, status,
-               array(select jsonb_array_elements_text(tracks)), site, outreach, applied_on, is_backfilled
-        from items where not is_reference
+               array(select jsonb_array_elements_text(tracks)), site, outreach, applied_on, is_backfilled,
+               posted_on, posted_at, applied_at, resume, referral, app_today(), case when begun then app_today() end
+        from items cross join recording where not is_reference
         on conflict (id) do update set
           identifier = excluded.identifier, company = excluded.company, role = excluded.role,
           location = excluded.location, status = excluded.status, tracks = excluded.tracks,
           site = excluded.site, outreach = excluded.outreach, applied_on = excluded.applied_on,
-          is_backfilled = excluded.is_backfilled, is_reference = false, in_plane = true, updated_at = now()
+          is_backfilled = excluded.is_backfilled, posted_on = excluded.posted_on, posted_at = excluded.posted_at,
+          applied_at = excluded.applied_at, resume = excluded.resume, referral = excluded.referral,
+          facts_since = coalesce(a.facts_since, excluded.facts_since), is_reference = false, in_plane = true, updated_at = now()
         where (a.identifier, a.company, a.role, a.location, a.status, a.tracks, a.site, a.outreach,
-               a.applied_on, a.is_backfilled, a.is_reference, a.in_plane)
+               a.applied_on, a.is_backfilled, a.posted_on, a.posted_at, a.applied_at, a.resume, a.referral,
+               a.facts_since is null, a.is_reference, a.in_plane)
           is distinct from
               (excluded.identifier, excluded.company, excluded.role, excluded.location, excluded.status,
                excluded.tracks, excluded.site, excluded.outreach, excluded.applied_on,
-               excluded.is_backfilled, false, true)`,
+               excluded.is_backfilled, excluded.posted_on, excluded.posted_at, excluded.applied_at,
+               excluded.resume, excluded.referral, false, false, true)`,
       params: [items],
     },
     {

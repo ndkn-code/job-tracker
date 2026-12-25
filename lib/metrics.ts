@@ -1,4 +1,5 @@
-import type { Job } from "./board.ts";
+import { RESUME_NAMES } from "./activity.ts";
+import type { Job, Speed } from "./board.ts";
 import { addDays, daysBetween, weekStart } from "./dates.ts";
 
 /**
@@ -9,14 +10,16 @@ export const MIN_GROUP = 10;
 export const FOLLOW_UP_DAYS = 14;
 
 export type Tab = "waiting" | "follow_up" | "replied" | "closed";
-export type Filters = { tracks: string[]; from: string; to: string; backfilled: boolean };
-export const NO_FILTERS: Filters = { tracks: [], from: "", to: "", backfilled: true };
+export type Filters = { tracks: string[]; speeds: string[]; resumes: string[]; from: string; to: string; backfilled: boolean };
+export const NO_FILTERS: Filters = { tracks: [], speeds: [], resumes: [], from: "", to: "", backfilled: true };
 
 export function applyFilters(jobs: Job[], f: Filters): Job[] {
   return jobs.filter(
     (j) =>
       (f.backfilled || !j.is_backfilled) &&
       (!f.tracks.length || j.tracks.some((t) => f.tracks.includes(t))) &&
+      (!f.speeds.length || (j.speed !== null && f.speeds.includes(j.speed))) &&
+      (!f.resumes.length || f.resumes.includes(j.resume)) &&
       (!f.from || (j.applied_on !== null && j.applied_on >= f.from)) &&
       (!f.to || (j.applied_on !== null && j.applied_on <= f.to)),
   );
@@ -74,16 +77,29 @@ export function funnel(jobs: Job[]) {
   return stages.map(([stage, n]) => ({ stage, jobs: n, pct: rate(n, applied) }));
 }
 
-export type GroupBy = "site" | "track" | "outreach";
+/** Names for the buckets that application_speed() in SQL assigns, in order. */
+export const SPEED_NAMES: Record<Speed, string> = {
+  within_24h: "Within 24 hours", within_48h: "24 to 48 hours", within_7d: "2 to 7 days", over_7d: "Over 7 days", unknown: "Unknown",
+};
+export { RESUME_NAMES };
+export const CONTACT_NAMES = { referral: "Referral", outreach: "Outreach sent", none: "None" } as const;
+
+export type GroupBy = "site" | "track" | "outreach" | "speed" | "resume";
 export type Group = { name: string; applied: number; replied: number; positive: number; rate: number | null };
 
 export function groupsOf(j: Job, by: GroupBy): string[] {
   if (by === "track") return j.tracks;
-  if (by === "outreach") return [j.has_outreach ? "Outreach sent" : "No outreach"];
+  if (by === "outreach") return [CONTACT_NAMES[j.contact]];
+  if (by === "resume") return [RESUME_NAMES[j.resume]];
+  if (by === "speed") return j.speed ? [SPEED_NAMES[j.speed]] : [];
   return [j.site];
 }
 
-/** Largest first. A job with several tracks counts under each. */
+const FIXED: Partial<Record<GroupBy, string[]>> = {
+  speed: Object.values(SPEED_NAMES), resume: Object.values(RESUME_NAMES), outreach: Object.values(CONTACT_NAMES),
+};
+
+/** Largest first, or in their own order for speed, resume and outreach. A job with several tracks counts under each. */
 export function groupBy(jobs: Job[], by: GroupBy): Group[] {
   const groups = new Map<string, Group>();
   for (const j of jobs) {
@@ -96,9 +112,27 @@ export function groupBy(jobs: Job[], by: GroupBy): Group[] {
       groups.set(name, g);
     }
   }
+  const order = FIXED[by];
   return [...groups.values()]
     .map((g) => ({ ...g, rate: rate(g.replied, g.applied) }))
-    .sort((a, b) => b.applied - a.applied || a.name.localeCompare(b.name));
+    .sort((a, b) => order ? order.indexOf(a.name) - order.indexOf(b.name) : b.applied - a.applied || a.name.localeCompare(b.name));
+}
+
+/** The headline speed figures, the same sums as metric_speed_totals. */
+export function speedTotals(jobs: Job[]) {
+  const applied = jobs.filter((j) => j.applied);
+  const early = applied.filter((j) => j.speed === "within_24h" || j.speed === "within_48h");
+  const days = applied.flatMap((j) => (j.days_to_apply === null ? [] : [j.days_to_apply])).sort((a, b) => a - b);
+  const replied = count(early, (j) => j.replied);
+  return {
+    known: count(applied, (j) => j.speed !== "unknown"),
+    noPostingDate: count(applied, (j) => j.posted_on === null),
+    noAppliedDate: count(applied, (j) => j.posted_on !== null && j.speed === "unknown"),
+    within48: early.length,
+    within48Replied: replied,
+    within48Rate: rate(replied, early.length),
+    medianDays: days.length >= MIN_GROUP ? (days[(days.length - 1) >> 1] + days[days.length >> 1]) / 2 : null,
+  };
 }
 
 export type Day = { day: string; applied: number; replies: number; followUps: number };
@@ -160,10 +194,12 @@ export function toCsv(jobs: Job[], today: string): string {
     const s = v === null ? "" : String(v);
     return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`;
   };
-  const header = ["ID", "Company", "Role", "Location", "Track", "Applied", "Days waiting", "Follow-up due", "Job site", "Outreach", "Status", "Backfilled"];
+  const header = ["ID", "Company", "Role", "Location", "Track", "Applied", "Days waiting", "Follow-up due", "Job site", "Outreach", "Status", "Backfilled", "Posted", "Speed", "Hours to apply", "Resume", "Referral"];
   const rows = jobs.map((j) => [
     j.identifier, j.company, j.role, j.location, j.tracks.join("; "), j.applied_on ?? "Date unknown",
     daysWaiting(j, today), j.follow_up_on, j.site, j.outreach, j.status, j.is_backfilled ? "yes" : "no",
+    j.posted_at ?? j.posted_on ?? "Unknown", j.speed && SPEED_NAMES[j.speed], j.hours_to_apply === null ? null : Math.round(j.hours_to_apply * 10) / 10,
+    RESUME_NAMES[j.resume], j.referral ? "yes" : "no",
   ]);
   return [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
 }

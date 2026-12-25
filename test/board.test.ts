@@ -38,10 +38,22 @@ test("the page adds up to the same numbers as the SQL views", async () => {
   for (const [by, view, name] of [
     ["track", "metric_by_track", "track"],
     ["site", "metric_by_site", "site"],
-    ["outreach", "metric_by_outreach", "case when has_outreach then 'Outreach sent' else 'No outreach' end"],
+    ["outreach", "metric_by_outreach", "case contact when 'referral' then 'Referral' when 'outreach' then 'Outreach sent' else 'None' end"],
+    ["resume", "metric_by_resume", "case resume when 'tailored' then 'Tailored' when 'master' then 'Generic' else 'Not recorded' end"],
+    ["speed", "metric_by_speed", "case speed when 'within_24h' then 'Within 24 hours' when 'within_48h' then '24 to 48 hours' when 'within_7d' then '2 to 7 days' when 'over_7d' then 'Over 7 days' else 'Unknown' end"],
   ] as const) {
     expect(sorted(m.groupBy(jobs, by))).toEqual(sorted(await db.query(`select ${name} as name, ${columns} from ${view}`)));
   }
+
+  const speed = m.speedTotals(jobs);
+  expect(speed.medianDays).not.toBeNull();
+  expect(speed.within48Rate).not.toBeNull();
+  expect([speed]).toEqual(await db.query(`select known::int, no_posted_date::int as "noPostingDate", no_applied_date::int as "noAppliedDate",
+    within_48h::int as within48, within_48h_replied::int as "within48Replied", within_48h_reply_rate::float as "within48Rate",
+    median_days::float as "medianDays" from metric_speed_totals`));
+  const applied = jobs.filter((j) => j.applied).length;
+  expect(speed.known + speed.noPostingDate + speed.noAppliedDate).toBe(applied);
+  for (const by of ["speed", "resume", "outreach"] as const) expect(m.groupBy(jobs, by).reduce((n, g) => n + g.applied, 0)).toBe(applied);
 
   const days = [...m.byDay(jobs).values()].filter((d) => d.applied).map((d) => ({ day: d.day, applied: d.applied }));
   expect(days.sort((a, b) => (a.day < b.day ? -1 : 1))).toEqual(
@@ -88,6 +100,9 @@ test("filters", () => {
   expect(only({})).toHaveLength(board.jobs.length);
   expect(only({ backfilled: false }).some((j) => j.identifier === "DEMO-8")).toBe(false);
   expect(only({ tracks: ["Business Analyst"] }).every((j) => j.tracks.includes("Business Analyst"))).toBe(true);
+  expect(only({ speeds: ["within_24h", "within_48h"] }).filter((j) => /^DEMO-\d{1,2}$/.test(j.identifier)).map((j) => j.identifier).sort()).toEqual(["DEMO-1", "DEMO-2", "DEMO-3", "DEMO-9"]);
+  expect(only({ speeds: ["unknown"] }).every((j) => j.applied && j.speed === "unknown")).toBe(true);
+  expect(only({ resumes: ["master"] }).every((j) => j.resume === "master")).toBe(true);
   const range = only({ from: "2026-03-09", to: "2026-03-10" });
   expect(range.length).toBeGreaterThan(0);
   expect(range.every((j) => j.applied_on === "2026-03-09" || j.applied_on === "2026-03-10")).toBe(true);
@@ -96,6 +111,7 @@ test("filters", () => {
 test("CSV quotes cells and disarms formulas", () => {
   const evil: Job = { ...job("DEMO-1"), company: '=HYPERLINK("x")', role: 'A "B", C' };
   const [, row] = m.toCsv([evil], TODAY).split("\r\n");
+  expect(row).toContain('"2026-03-02","Within 24 hours","","Tailored","no"');
   expect(row).toContain(`"'=HYPERLINK(""x"")","A ""B"", C"`);
 });
 

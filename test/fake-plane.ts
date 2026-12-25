@@ -18,6 +18,7 @@ export const STATE_NAMES = [
 export const LABEL_NAMES = [
   "APM-PM", "Data Analyst", "Business Analyst", "Data Scientist", "outreach: sent",
   "outreach: replied", "backfill (old board)", "reference (not a job)",
+  "referral", "resume: tailored", "resume: master",
 ];
 
 const stateId = (name: string) => uuid(2, STATE_NAMES.indexOf(name) + 1);

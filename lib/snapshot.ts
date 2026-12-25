@@ -17,7 +17,7 @@ const read = async () => {
 // warm-up route once minified. A fixed text makes them share one entry. Raise the version below when the
 // shape of Snapshot changes, because entries outlive a deployment.
 read.toString = () => "dashboard-snapshot";
-const cached = unstable_cache(read, ["v1"], { tags: [CACHE_TAG], revalidate: false });
+const cached = unstable_cache(read, ["v2"], { tags: [CACHE_TAG], revalidate: false });
 
 /** The rows of the last sync. After the first load this never waits on the database. */
 export async function getSnapshot(): Promise<Snapshot> {

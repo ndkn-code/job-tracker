@@ -15,6 +15,12 @@ const random = () => {
   seed = (seed * 1664525 + 1013904223) % 4294967296;
   return seed / 4294967296;
 };
+// Its own sequence, so that adding these facts left the rest of the invented data as it was.
+let factSeed = 77;
+const chance = () => {
+  factSeed = (factSeed * 1664525 + 1013904223) % 4294967296;
+  return factSeed / 4294967296;
+};
 const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
 const weighted = <T>(list: readonly (readonly [T, number])[]) => {
   let r = random() * list.reduce((n, [, w]) => n + w, 0);
@@ -36,15 +42,32 @@ const names = FIRST.flatMap((a) => SECOND.map((b) => `${a} ${b}`)).map((n) => [r
 const items: FakeItem[] = [];
 const history = ["identifier,status,changed_on"];
 
+/** Most jobs have a posting date, and about half of those have both times. */
+function dates(start: string | null): string {
+  const roll = chance();
+  if (!start || roll < 0.2) return "";
+  const two = (n: number) => String(n).padStart(2, "0");
+  if (roll < 0.62) {
+    const applied = Date.parse(`${start}T${two(15 + Math.floor(chance() * 9))}:${two(Math.floor(chance() * 60))}:00Z`);
+    const hours = [3, 9, 17, 22, 30, 41, 66, 120, 260][Math.floor(chance() * 9)] + chance();
+    return `<p>Posted: ${new Date(applied - hours * 3_600_000).toISOString()}</p><p>Applied: ${new Date(applied).toISOString()}</p>`;
+  }
+  return `<p>Posted: ${addDays(start, -[0, 0, 1, 1, 2, 4, 6, 9, 16][Math.floor(chance() * 9)])}</p>`;
+}
+
 function add(state: string, start: string | null, moves: [string, string][] = [], extra: string[] = []) {
   const n = 101 + items.length;
   const track = weighted([["Data Analyst", 40], ["APM-PM", 26], ["Business Analyst", 22], ["Data Scientist", 7], ["", 5]]);
   const labels = [...(track ? [track] : []), ...extra];
   if (track === "Data Analyst" && random() < 0.18) labels.push("Business Analyst");
+  if (chance() < 0.07) labels.push("referral");
+  const resume = chance();
+  if (resume < 0.38) labels.push("resume: tailored");
+  else if (resume < 0.84) labels.push("resume: master");
   items.push({
     n, state, start, labels,
     name: `${names[items.length]} - ${pick(ROLES[track] ?? ["Strategy Associate", "Program Coordinator"])} (${pick(PLACES)})`,
-    html: `<a href="https://${weighted(HOSTS)}/jobs/${n}">Posting</a>`,
+    html: `<a href="https://${weighted(HOSTS)}/jobs/${n}">Posting</a>${dates(start)}`,
   });
   for (const [status, on] of moves) history.push(`DEMO-${n},${status},${on}`);
 }
@@ -91,6 +114,16 @@ for (const [state, n] of [["Found", 14], ["Needs Jack", 3], ["Approved", 5], ["S
 const db = await testDb();
 await sync(db, new FakePlane(items));
 await loadHistory(db, parseHistory(history.join("\n")));
+// The sync dates a change on the day it sees it, which here is always the same day, so these are written directly.
+const insert = (fact: string, from: string | null, to: string, where: string, ago: string) =>
+  db.query(`insert into fact_changes (application_id, fact, from_value, to_value, changed_on)
+    select id, $1, $2, $3, date '${TODAY}' - (${ago}) from applications where applied_on is not null and ${where}`, [fact, from, to]);
+await insert("outreach", null, "sent", "outreach <> 'none' and applied_on > date '2026-03-14'", "greatest(0, (date '2026-03-31' - applied_on) - 1)");
+await insert("outreach", "sent", "replied", "outreach = 'replied' and applied_on > date '2026-03-14'", "greatest(0, (date '2026-03-31' - applied_on) - 3)");
+await insert("referral", null, "yes", "referral and applied_on > date '2026-03-14'", "(date '2026-03-31' - applied_on) / 2");
+await insert("resume", null, "tailored", "resume = 'tailored' and applied_on > date '2026-03-25'", "date '2026-03-31' - applied_on");
+await db.query("update applications set added_on = applied_on where applied_on > date '2026-03-14'");
+await db.query("update applications set added_on = date '2026-03-31' - (right(identifier, 1)::int) where status in ('Found', 'Needs Jack', 'Approved')");
 const { jobs } = await readBoard(db);
 await db.close();
 const file = new URL("../lib/demo/snapshot.json", import.meta.url);

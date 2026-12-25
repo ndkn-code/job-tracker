@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { normalizeStatus, parseName, siteFromDescription, toRecord } from "../lib/transform.ts";
+import { datesFromDescription, normalizeStatus, parseName, siteFromDescription, toRecord } from "../lib/transform.ts";
 import { PRIVATE_TEXT } from "./fixtures.ts";
 
 test.each([
@@ -95,6 +95,76 @@ test("the stored record has only the allowed fields and no private text", () => 
   expect(record).toEqual({
     id: "x", identifier: "DEMO-4", company: "Alder", role: "Analyst", location: null, status: "Submitted",
     tracks: ["APM-PM", "Data Analyst"], site: "Lever", outreach: "sent", applied_on: null,
-    is_backfilled: false, is_reference: false,
+    posted_on: null, posted_at: null, applied_at: null, resume: null, referral: false, is_backfilled: false, is_reference: false,
   });
+});
+
+const NOW = Date.parse("2026-03-31T18:00:00Z");
+const dates = (html: string, applied: string | null = "2026-03-20") => datesFromDescription(html, applied, NOW);
+const none = { posted_on: null, posted_at: null, applied_at: null };
+
+test.each([
+  ["<p>Posted: 2026-03-19</p>", "2026-03-19", null],
+  ["<p>Notes</p><p><strong>Posted:</strong> 2026-03-19</p><p>More</p>", "2026-03-19", null],
+  ["<p>Link<br/>Posted: 2026-03-19<br>More</p>", "2026-03-19", null],
+  ["<ul><li>Posted:&nbsp;2026-03-19</li></ul>", "2026-03-19", null],
+  ["Notes\nPosted: 2026-03-19\n", "2026-03-19", null],
+  ["<p>Posted: 2026-03-19T14:05:00Z</p>", "2026-03-19", "2026-03-19T14:05:00.000Z"],
+  ["<p>Posted: 2026-03-19T02:05:00Z</p>", "2026-03-18", "2026-03-19T02:05:00.000Z"], // the evening before in Chicago
+  ["<p>Posted: 2026-03-19T14:05:00.123-04:00</p>", "2026-03-19", "2026-03-19T18:05:00.123Z"],
+  ["<p>Posted: 2026-03-20</p>", "2026-03-20", null],
+  ["<p>Posted: 2026-03-19</p><p>Posted: 2026-03-19</p>", "2026-03-19", null],
+])("reads the posting date in %s", (html, posted_on, posted_at) => {
+  expect(dates(html)).toEqual({ posted_on, posted_at, applied_at: null });
+});
+
+test.each([
+  "<p>Posting: https://jobs.lever.co/a/2026-03-19</p>",
+  "<p>It was Posted: 2026-03-19</p>",
+  "<p>Posted: 2026-03-19 or so</p>",
+  "<p>some text\nPosted: 2026-03-19</p>", // one paragraph, whatever the source looks like
+  "<!-- <p>Posted: 2026-03-19</p> -->",
+  "<p title='Posted: 2026-03-19'>x</p>",
+  "<p>Posted:</p><p>2026-03-19</p>",
+  "<p>Posted 2026-03-19</p>",
+  "<p>Posted: 03/19/2026</p>",
+  "<p>Posted: 2026-3-19</p>",
+  "<p>Posted: 2026-02-30</p>",
+  "<p>Posted: 2026-03-19T14:05:00</p>", // no zone
+  "<p>Posted: 2026-03-19T25:05:00Z</p>",
+  "<p>Posted: 2026-02-30T14:05:00Z</p>",
+  "<p>Posted: 3 days ago</p>",
+  "<p>Posted: 2026-03-18</p><p>Posted: 2026-03-19</p>", // two answers
+  "<p>Posted: 2026-03-21</p>", // after applying
+  "<p>Posted: 2026-03-19T14:05:00Z</p><p>Posted: soon</p>",
+])("treats the posting date in %s as unknown", (html) => {
+  expect(dates(html)).toEqual(none);
+});
+
+test("a posting date in the future is unknown, also for a job not applied to yet", () => {
+  expect(dates("<p>Posted: 2026-03-31</p>", null).posted_on).toBe("2026-03-31");
+  expect(dates("<p>Posted: 2026-04-01</p>", null)).toEqual(none);
+  expect(dates("<p>Posted: 2026-03-31T18:00:01Z</p>", null)).toEqual(none);
+});
+
+test("the applied time counts only with a zone and on the applied date in Chicago", () => {
+  const at = (line: string) => dates(`<p>${line}</p>`).applied_at;
+  expect(at("Applied: 2026-03-20T09:30:00-05:00")).toBe("2026-03-20T14:30:00.000Z");
+  expect(at("Applied: 2026-03-21T03:30:00Z")).toBe("2026-03-21T03:30:00.000Z"); // still the 20th in Chicago
+  expect(at("Applied: 2026-03-21T09:30:00Z")).toBeNull();
+  expect(at("Applied: 2026-03-20T09:30:00")).toBeNull();
+  expect(at("Applied: 2026-03-20")).toBeNull();
+  expect(dates("<p>Applied: 2026-03-20T09:30:00Z</p>", null).applied_at).toBeNull();
+  // Posted later on the same day than the application.
+  expect(dates("<p>Applied: 2026-03-20T14:00:00Z</p><p>Posted: 2026-03-20T15:00:00Z</p>")).toMatchObject({ posted_on: null, posted_at: null });
+});
+
+test.each([
+  [["resume: tailored"], "tailored", false],
+  [["Resume:Master", "Referral"], "master", true],
+  [["resume: tailored", "resume: master"], null, false],
+  [["referral bonus", "resume"], null, false],
+])("labels %j", (labels, resume, referral) => {
+  const item = { id: "x", name: "Alder", sequence_id: 1, state: "Submitted", start_date: null, labels, description_html: "" };
+  expect(toRecord(item, "DEMO")).toMatchObject({ resume, referral });
 });

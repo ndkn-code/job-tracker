@@ -3,6 +3,9 @@ import type { Site, Status } from "./transform.ts";
 
 export type HistoryEntry = { from: string | null; to: string; on: string };
 
+export type FactChange = { fact: "outreach" | "referral" | "resume"; from: string | null; to: string | null; on: string };
+export type Speed = "within_24h" | "within_48h" | "within_7d" | "over_7d" | "unknown";
+
 export type Job = {
   identifier: string;
   company: string;
@@ -24,7 +27,21 @@ export type Job = {
   phase: "open" | "replied" | "closed" | null;
   follow_up_on: string | null;
   first_reply_on: string | null;
+  posted_on: string | null;
+  posted_at: string | null;
+  applied_at: string | null;
+  /** Set only for jobs that appeared after changes began to be recorded. */
+  added_on: string | null;
+  resume: "tailored" | "master" | "not_recorded";
+  referral: boolean;
+  contact: "referral" | "outreach" | "none";
+  /** Null for a job that was never applied to. */
+  speed: Speed | null;
+  days_to_apply: number | null;
+  /** Only when both times are known. */
+  hours_to_apply: number | null;
   history: HistoryEntry[];
+  changes: FactChange[];
 };
 
 export type SyncRun = {
@@ -47,9 +64,15 @@ export async function readBoard(db: Db): Promise<Snapshot> {
           b.has_outreach, b.applied_on::text as applied_on, b.is_backfilled, b.in_plane, b.applied, b.replied,
           b.positive_reply, b.offer, b.interviewing, b.phase, b.follow_up_on::text as follow_up_on,
           b.first_reply_on::text as first_reply_on,
+          b.posted_on::text as posted_on, ${iso("b.posted_at")} as posted_at, ${iso("b.applied_at")} as applied_at,
+          b.added_on::text as added_on, b.resume, b.referral, b.contact, b.speed, b.days_to_apply,
+          b.hours_to_apply::float as hours_to_apply,
           coalesce((select json_agg(json_build_object('from', c.from_status, 'to', c.to_status, 'on', c.changed_on)
                                     order by c.changed_on, c.id)
-                    from status_changes c where c.application_id = b.id), '[]') as history
+                    from status_changes c where c.application_id = b.id), '[]') as history,
+          coalesce((select json_agg(json_build_object('fact', c.fact, 'from', c.from_value, 'to', c.to_value, 'on', c.changed_on)
+                                    order by c.changed_on, c.id)
+                    from fact_changes c where c.application_id = b.id), '[]') as changes
         from application_board b
         order by b.applied_on desc nulls last, b.identifier`,
     },
