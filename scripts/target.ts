@@ -23,7 +23,7 @@ export function run(main: () => Promise<void>) {
   main().catch((error: unknown) => {
     // Connection errors can include the host, so print them only for our own messages.
     const code = (error as { code?: string }).code;
-    console.error(code ? `Database error ${code}` : (error as Error).message);
+    console.error(code && code !== "ERR_ASSERTION" ? `Database error ${code}` : (error as Error).message);
     process.exitCode = 1;
   });
 }

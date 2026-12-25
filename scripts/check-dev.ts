@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
+import { SESSION_COOKIE, createSession, hashPassword } from "../lib/auth.ts";
 import { neonDb } from "../lib/db.ts";
 import { loadHistory, parseHistory } from "../lib/history.ts";
 import { FakePlane } from "../test/fake-plane.ts";
@@ -29,13 +30,15 @@ run(async () => {
   }).listen(PLANE, "127.0.0.1");
 
   const secret = randomBytes(32).toString("hex");
+  const auth = { AUTH_PASSWORD_HASH: hashPassword(randomBytes(12).toString("hex")), SESSION_SECRET: randomBytes(32).toString("hex") };
   let log = "";
-  const app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(APP)], {
+  const start = (port: number, extra: Record<string, string> = {}) => spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], {
     env: {
-      ...process.env, SYNC_SECRET: secret, PLANE_API_KEY: "synthetic", PLANE_WORKSPACE_SLUG: "demo",
-      PLANE_PROJECT_ID: "p1", PLANE_API_BASE: `http://127.0.0.1:${PLANE}/api/v1`, DEMO_MODE: "",
+      ...process.env, ...auth, SYNC_SECRET: secret, PLANE_API_KEY: "synthetic", PLANE_WORKSPACE_SLUG: "demo",
+      PLANE_PROJECT_ID: "p1", PLANE_API_BASE: `http://127.0.0.1:${PLANE}/api/v1`, DEMO_MODE: "", ...extra,
     },
   });
+  const app = start(APP);
   app.stdout.on("data", (d) => (log += d));
   app.stderr.on("data", (d) => (log += d));
 
@@ -43,6 +46,8 @@ run(async () => {
     const res = await fetch(`http://127.0.0.1:${APP}/api/sync`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
     return [res.status, await res.json()];
   };
+  const page = (port = APP, cookie = `${SESSION_COOKIE}=${createSession(auth)}`) =>
+    fetch(`http://127.0.0.1:${port}/`, { headers: { cookie }, redirect: "manual" });
   const lastRun = async () =>
     (await db.query("select status, items_seen, status_changes, error_code from sync_runs order by id desc limit 1"))[0];
   const setState = (state: string) => (plane.items.find((i) => i.n === 16)!.state = state);
@@ -78,7 +83,7 @@ run(async () => {
     const snapshot = () => db.query("select * from applications order by id");
     const before = await snapshot();
     setState("Offer");
-    plane.intercept = (url) => (url.searchParams.get("cursor") === "100:2:0" ? new Response("PRIVATE", { status: 404 }) : undefined);
+    plane.intercept = (url) => (url.searchParams.get("cursor") === "100:2:0" ? new Response("PRIVATE-MARKER", { status: 404 }) : undefined);
     assert.deepEqual(await post(), [502, { status: "failed", code: "plane_http" }]);
     assert.deepEqual(await snapshot(), before);
     step("a failure on page 3 leaves every row as it was");
@@ -101,7 +106,31 @@ run(async () => {
     });
     step("metric totals match the hand count");
 
-    assert.doesNotMatch(log + JSON.stringify(await snapshot()), /PRIVATE|sponsor|visa|@example/i);
+    const warm = await fetch(`http://127.0.0.1:${APP}/api/sync/warm`, { method: "POST", headers: { authorization: `Bearer ${secret}` } });
+    assert.equal(warm.status, 204);
+    await new Promise((r) => setTimeout(r, 1500)); // the warm-up stores the new rows just after it answers
+    const lastOk = await db.query("select to_char(finished_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS') as at from last_successful_sync");
+    const html = await (await page()).text();
+    assert.ok(html.includes("Alder Test Co") && html.includes(String(lastOk[0].at)));
+    step("after the warm-up the first page load already shows the last sync");
+    for (const cookie of ["", `${SESSION_COOKIE}=v1.9999999999.AAAAAAAAAAAAAAAA.${"A".repeat(43)}`]) {
+      const res = await page(APP, cookie);
+      assert.equal(res.status, 307);
+      assert.doesNotMatch(await res.text(), /Test Co|DEMO-/);
+    }
+    step("without a valid session the page redirects and holds no data");
+
+    const offline = start(APP + 2, { DATABASE_URL: "postgresql://nobody:none@127.0.0.1:1/none" });
+    try {
+      let res: Response | undefined;
+      for (let i = 0; i < 60 && !res; i++) res = await page(APP + 2).catch(() => new Promise<undefined>((r) => setTimeout(() => r(undefined), 250)));
+      assert.ok((await res!.text()).includes("Alder Test Co"));
+      step("the page loads from the cache with the database unreachable");
+    } finally {
+      offline.kill();
+    }
+
+    assert.doesNotMatch(log + JSON.stringify(await snapshot()) + html, /PRIVATE-MARKER|sponsor|visa|@example/i);
     step("no private text in the rows or the server log");
   } finally {
     app.kill();
