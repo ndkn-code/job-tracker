@@ -3,7 +3,7 @@
 import { useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Job } from "../lib/board.ts";
 import { addDays, numericDate } from "../lib/dates.ts";
-import { FOLLOW_UP_DAYS, NO_FILTERS, daysToReply, daysWaiting, isDue } from "../lib/metrics.ts";
+import { FOLLOW_UP_DAYS, NO_FILTERS, RESUME_NAMES, SPEED_NAMES, daysToReply, daysWaiting, isDue } from "../lib/metrics.ts";
 import { TRACKS } from "../lib/transform.ts";
 import { StatusPill, Tile, plural } from "./bits.tsx";
 import { Icon } from "./icons.tsx";
@@ -39,9 +39,11 @@ function Row({ job, leaving }: { job: Job; leaving?: number }) {
         {leaving === undefined ? <button type="button" className="two" onClick={() => open(job)}>{job.company}</button> : <span className="two">{job.company}</span>}
       </div>
       <div role="cell" className="c-role"><span className="two">{job.role ?? "Role unknown"}</span></div>
-      <div role="cell" className="c-track clip" title={job.tracks.join(", ")}>{job.tracks[0]}{job.tracks.length > 1 && <span className="muted"> +{job.tracks.length - 1}</span>}</div>
+      <div role="cell" className="c-track" title={job.tracks.join(", ")}>{job.tracks[0]}{job.tracks.length > 1 && <span className="muted"> +{job.tracks.length - 1}</span>}</div>
       <div role="cell" className="c-wait"><Waiting job={job} today={today} /></div>
       <div role="cell" className="c-date num">{job.applied_on ? numericDate(job.applied_on) : "Date unknown"}</div>
+      <div role="cell" className="c-speed wide">{job.speed ? SPEED_NAMES[job.speed] : "Not applied"}</div>
+      <div role="cell" className="c-resume wide">{RESUME_NAMES[job.resume]}</div>
       <div role="cell" className="c-site">{job.site}</div>
       <div role="cell" className="c-status"><StatusPill status={job.status} due={isDue(job, today)} /></div>
     </div>
@@ -56,6 +58,18 @@ function FilterPanel({ onClose }: { onClose: () => void }) {
     panel.current?.scrollIntoView({ block: "nearest" });
   }, []);
   const presets = [["All", ""], ["30 days", addDays(today, -29)], ["90 days", addDays(today, -89)]] as const;
+  const checks = (legend: string, field: "tracks" | "speeds" | "resumes", options: [string, string][]) => (
+    <fieldset className="checks">
+      <legend>{legend}</legend>
+      {options.map(([value, name]) => (
+        <label key={value}>
+          <input type="checkbox" checked={filters[field].includes(value)}
+            onChange={(e) => setFilters({ ...filters, [field]: e.target.checked ? [...filters[field], value] : filters[field].filter((x) => x !== value) })} />
+          {name}
+        </label>
+      ))}
+    </fieldset>
+  );
   return (
     <div className="pop filter" role="dialog" aria-label="Filters" tabIndex={-1} ref={panel}>
       <fieldset>
@@ -71,16 +85,9 @@ function FilterPanel({ onClose }: { onClose: () => void }) {
         </div>
         {(filters.from || filters.to) && <p className="muted" style={{ fontSize: 11.6 }}>Jobs without a date are left out of a date range.</p>}
       </fieldset>
-      <fieldset className="tracks">
-        <legend>Track</legend>
-        {[...TRACKS, "Unlabeled"].map((t) => (
-          <label key={t}>
-            <input type="checkbox" checked={filters.tracks.includes(t)}
-              onChange={(e) => setFilters({ ...filters, tracks: e.target.checked ? [...filters.tracks, t] : filters.tracks.filter((x) => x !== t) })} />
-            {t}
-          </label>
-        ))}
-      </fieldset>
+      {checks("Track", "tracks", [...TRACKS, "Unlabeled"].map((t) => [t, t]))}
+      {checks("Applied after posting", "speeds", Object.entries(SPEED_NAMES))}
+      {checks("Resume", "resumes", Object.entries(RESUME_NAMES))}
       <label><input type="checkbox" checked={filters.backfilled} onChange={(e) => setFilters({ ...filters, backfilled: e.target.checked })} />Include backfilled jobs</label>
       <footer>
         <button className="link" type="button" onClick={() => setFilters(NO_FILTERS)}>Clear</button>
@@ -91,7 +98,8 @@ function FilterPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
-const COLUMNS = ["Company", "Role", "Track", "Days waiting", "Applied", "Job site", "Status"];
+const COLUMNS = ["Company", "Role", "Track", "Days waiting", "Applied", "Speed", "Resume", "Job site", "Status"];
+const WIDE = ["Speed", "Resume"]; // shown when the table has room
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function JobTable({ title, tabs, empty }: { title: string; tabs: TableTab[]; empty: string }) {
@@ -111,7 +119,7 @@ export function JobTable({ title, tabs, empty }: { title: string; tabs: TableTab
   const list = tab.jobs.filter((j) => matches(j, search));
   const rows = list.slice(0, limit);
   const unapplied = search.trim() && !list.length ? snapshot.jobs.filter((j) => !j.applied && matches(j, search)).length : 0;
-  const active = filters.tracks.length + (filters.from || filters.to ? 1 : 0) + (filters.backfilled ? 0 : 1);
+  const active = filters.tracks.length + filters.speeds.length + filters.resumes.length + (filters.from || filters.to ? 1 : 0) + (filters.backfilled ? 0 : 1);
 
   const place = () => {
     const map = new Map<string, number>();
@@ -209,7 +217,7 @@ export function JobTable({ title, tabs, empty }: { title: string; tabs: TableTab
       </div>
       <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab.id}`}>
         <div role="table" aria-label={`${title}: ${tab.name}`} aria-rowcount={list.length + 1}>
-          <div role="rowgroup"><div className="grid-row thead" role="row">{COLUMNS.map((c) => <div key={c} role="columnheader">{c}</div>)}</div></div>
+          <div role="rowgroup"><div className="grid-row thead" role="row">{COLUMNS.map((c) => <div key={c} role="columnheader" className={WIDE.includes(c) ? "wide" : undefined}>{c}</div>)}</div></div>
           <div className="tbody" role="rowgroup" ref={body}>
             {leaving.map((l) => <Row key={`leaving-${l.job.identifier}`} job={l.job} leaving={l.top} />)}
             {rows.map((j) => <Row key={j.identifier} job={j} />)}

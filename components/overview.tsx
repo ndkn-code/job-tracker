@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { Job } from "../lib/board.ts";
-import { type GroupBy, type Tab, groupBy, rate, tabOf, totals } from "../lib/metrics.ts";
+import { type GroupBy, type Tab, groupBy, rate, speedTotals, tabOf, totals } from "../lib/metrics.ts";
 import { COLORS, SERIES, TAB_NAMES, Tile, percent, plural } from "./bits.tsx";
 import { Calendar } from "./calendar.tsx";
 import { Icon, type IconName } from "./icons.tsx";
@@ -26,6 +27,7 @@ function Breakdown() {
   const [by, setBy] = useState<GroupBy>("site");
   const groups = useMemo(() => groupBy(jobs, by), [jobs, by]);
   const applied = jobs.filter((j) => j.applied).length;
+  const speed = useMemo(() => speedTotals(jobs), [jobs]);
   const top = groups.slice(0, 5);
   const rest = groups.slice(5);
   const others = rest.reduce((n, g) => n + g.applied, 0);
@@ -61,6 +63,9 @@ function Breakdown() {
           ))}
         </ul>
         {!applied && <p className="muted">No applications to group yet.</p>}
+        {speed.known > 0 && (
+          <p className="speed-line"><span><b>{speed.within48}</b> of {speed.known} sent within 48 hours of posting</span><Link className="link" href="/analytics">See speed</Link></p>
+        )}
       </div>
     </section>
   );
@@ -87,7 +92,7 @@ export function Overview() {
         {!snapshot.jobs.length ? (
           <section className="card empty"><b>No applications yet</b><span>They appear here after the first sync from Plane.</span></section>
         ) : (
-          <>
+          <div className="overview">
             <div className="stats">
               <Stat icon="send" color="#177bff" title="Applied" value={t.applied}>{t.thisWeek} this week{t.dateUnknown > 0 && ` · ${t.dateUnknown} undated`}</Stat>
               <Stat icon="reply" color={COLORS.green} title="Reply rate" value={replyRate === null ? "Too few" : `${replyRate}%`}>{t.replied} of {t.applied} replied</Stat>
@@ -96,7 +101,7 @@ export function Overview() {
             </div>
             <div className="pair"><Calendar jobs={jobs} today={today} /><Breakdown /></div>
             <JobTable key={tableKey} title="All applications" tabs={tabs} empty="No applications in this tab" />
-          </>
+          </div>
         )}
       </div>
     </>

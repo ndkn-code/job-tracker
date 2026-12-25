@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { Job } from "../lib/board.ts";
 import { daysBetween, numericDate } from "../lib/dates.ts";
-import { byWeek, daysToReply, daysWaiting, isDue, outcomes } from "../lib/metrics.ts";
+import { RESUME_NAMES, SPEED_NAMES, byWeek, daysToReply, daysWaiting, isDue, outcomes } from "../lib/metrics.ts";
+import { Timeline } from "./activity.tsx";
 import { OUTCOME_COLORS, StatusPill, Tile, plural } from "./bits.tsx";
 import { WeekChart, WeekLegend, WeekTable } from "./chart.tsx";
 import { Icon } from "./icons.tsx";
@@ -80,9 +81,15 @@ export function Drawer({ job, onClose, planeUrl }: { job: Job; onClose: () => vo
           {undated > 0 && <p className="muted" style={{ fontSize: 11.6 }}>{plural(undated, "application")} with no date {undated === 1 ? "is" : "are"} not shown.</p>}
         </section>
 
+        <Timeline job={job} today={today} />
+
         <h3 className="label">Details</h3>
         <dl className="facts">
           <div><dt>Applied</dt><dd className="num">{!job.applied ? "Not applied" : job.applied_on ? numericDate(job.applied_on) : "Date unknown"}</dd></div>
+          <div><dt>Posted</dt><dd className="num">{job.posted_on ? numericDate(job.posted_on) : "Unknown"}</dd></div>
+          {job.speed && <div><dt>Applied after posting</dt><dd>{SPEED_NAMES[job.speed]}</dd></div>}
+          <div><dt>Resume</dt><dd>{RESUME_NAMES[job.resume]}</dd></div>
+          <div><dt>Referral</dt><dd>{job.referral ? "Yes" : "No"}</dd></div>
           <div><dt>Follow-up due</dt><dd className="num">{job.follow_up_on ? <>{numericDate(job.follow_up_on)}<small>{dueNote(job, today)}</small></> : job.phase === "open" && job.in_plane && !job.applied_on ? "Date unknown" : "None"}</dd></div>
           <div><dt>Track</dt><dd>{job.tracks.join(", ")}</dd></div>
           <div><dt>Job site</dt><dd><span className="tag">{job.site}</span></dd></div>
@@ -102,15 +109,6 @@ export function Drawer({ job, onClose, planeUrl }: { job: Job; onClose: () => vo
             </ul>
           </>
         )}
-
-        <h3 className="label">Status history</h3>
-        {job.history.length ? (
-          <ol className="log">
-            {job.history.toReversed().map((h, i) => (
-              <li key={i}><span className="tile"><Icon name="file" size={12} /></span><span className="num">{numericDate(h.on)}</span><StatusPill status={h.to} /></li>
-            ))}
-          </ol>
-        ) : <p className="muted">No changes recorded yet.</p>}
       </div>
       <footer>
         <button className="btn" type="button" onClick={copy}><Icon name="copy" />Copy ID</button>

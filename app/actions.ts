@@ -7,9 +7,10 @@ import { SESSION_COOKIE, SESSION_SECONDS, createSession, keyed, loginConfigured,
 import { dbFromEnv } from "../lib/db.ts";
 import { type Limiter, dbLimiter, memoryLimiter, withFallback } from "../lib/login-limit.ts";
 import { planeConfigFromEnv, readPlane } from "../lib/plane.ts";
+import { AUTO_SYNC_MINUTES } from "../lib/metrics.ts";
 import { requireSession } from "../lib/session.ts";
 import { CACHE_TAG, isDemo } from "../lib/snapshot.ts";
-import { type SyncResult, runSync } from "../lib/sync.ts";
+import { type SyncResult, runSync, syncedWithin } from "../lib/sync.ts";
 
 const memory = memoryLimiter();
 const limiter = (): Limiter => (isDemo() ? memory : withFallback(dbLimiter(dbFromEnv()), memory));
@@ -37,13 +38,19 @@ export async function logout(): Promise<void> {
   redirect("/login");
 }
 
-export type RefreshResult = SyncResult | { status: "demo" };
+export type RefreshResult = SyncResult | { status: "demo" } | { status: "recent" };
 
-/** The same sync as /api/sync, for the signed-in user. The sync secret is not involved. */
-export async function refreshNow(): Promise<RefreshResult> {
+/**
+ * The same sync as /api/sync, for the signed-in user. The sync secret is not involved.
+ * With `onlyIfOld` it does nothing when a good sync is recent, because the page that asks may hold older rows.
+ */
+export async function refreshNow(onlyIfOld = false): Promise<RefreshResult> {
   await requireSession();
   if (isDemo()) return { status: "demo" };
-  const result = await runSync(dbFromEnv(), async () => readPlane(planeConfigFromEnv()));
+  const db = dbFromEnv();
+  // If this check fails, the sync below fails too and reports why.
+  if (onlyIfOld === true && (await syncedWithin(db, AUTO_SYNC_MINUTES).catch(() => false))) return { status: "recent" };
+  const result = await runSync(db, async () => readPlane(planeConfigFromEnv()));
   if (result.status === "ok") updateTag(CACHE_TAG);
   else if (result.status === "failed") revalidateTag(CACHE_TAG, "max");
   return result;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { runSync } from "../lib/sync.ts";
+import { runSync, syncedWithin } from "../lib/sync.ts";
 import { FakePlane, uuid } from "./fake-plane.ts";
 import { ITEMS, manyItems } from "./fixtures.ts";
 import { sync, testDb } from "./helpers.ts";
@@ -157,4 +157,13 @@ test("status history is append only", async () => {
   await sync(db, plane);
   await expect(db.query("delete from status_changes")).rejects.toThrow("append only");
   await expect(db.query("update status_changes set to_status = 'Offer'")).rejects.toThrow("append only");
+});
+
+test("knows whether a good sync is recent", async () => {
+  expect(await syncedWithin(db, 60)).toBe(false);
+  await sync(db, copy());
+  expect(await syncedWithin(db, 60)).toBe(true);
+  await db.query("update sync_runs set finished_at = now() - interval '61 minutes'");
+  await db.query("insert into sync_runs (status, finished_at) values ('failed', now())"); // a failure does not count
+  expect(await syncedWithin(db, 60)).toBe(false);
 });

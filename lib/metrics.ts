@@ -188,6 +188,13 @@ export const STALE_HOURS = 3;
 export const isStale = (lastOk: string | null, now: number) =>
   lastOk === null || now - Date.parse(lastOk) > STALE_HOURS * 3_600_000;
 
+export const AUTO_SYNC_MINUTES = 60;
+/** Whether opening the page should start a sync. `lastTry` keeps a failing sync from being started again on every visit. */
+export const shouldAutoSync = (lastOk: string | null, lastTry: number, now: number) => {
+  const old = (at: number) => now - at > AUTO_SYNC_MINUTES * 60_000;
+  return (lastOk === null || old(Date.parse(lastOk))) && (old(lastTry) || lastTry > now);
+};
+
 /** A spreadsheet must not run a cell as a formula, so risky first characters get a quote mark. */
 export function toCsv(jobs: Job[], today: string): string {
   const cell = (v: string | number | null) => {

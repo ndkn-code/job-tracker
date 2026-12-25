@@ -135,3 +135,15 @@ test("demo data moves with the calendar and has its busy day", () => {
   expect(demo.jobs.every((j) => !j.applied_on || j.applied_on <= "2027-02-10")).toBe(true);
   expect(weekStart("2027-02-10")).toBe("2027-02-08");
 });
+
+test("opening the page starts a sync only when the data is over an hour old, and a failing one is not repeated", () => {
+  const now = Date.parse("2026-03-31T12:00:00Z");
+  const ago = (minutes: number) => now - minutes * 60_000;
+  const iso = (minutes: number) => new Date(ago(minutes)).toISOString();
+  expect(m.shouldAutoSync(iso(60), 0, now)).toBe(false);
+  expect(m.shouldAutoSync(iso(61), 0, now)).toBe(true);
+  expect(m.shouldAutoSync(null, 0, now)).toBe(true);
+  expect(m.shouldAutoSync(iso(300), ago(5), now)).toBe(false); // tried five minutes ago and it did not help
+  expect(m.shouldAutoSync(iso(300), ago(61), now)).toBe(true);
+  expect(m.shouldAutoSync(iso(300), now + 9e9, now)).toBe(true); // a clock that was wrong must not block it forever
+});

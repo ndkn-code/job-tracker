@@ -112,6 +112,12 @@ async function save(db: Db, runId: string, snapshot: PlaneSnapshot): Promise<num
   return Number(results.at(-1)?.[0]?.status_changes ?? 0);
 }
 
+/** Whether a good sync finished in the last `minutes`. */
+export async function syncedWithin(db: Db, minutes: number): Promise<boolean> {
+  const [row] = await db.query("select coalesce(finished_at > now() - make_interval(mins => $1), false) as recent from last_successful_sync", [minutes]);
+  return row.recent === true;
+}
+
 /** Reads all of Plane first, then writes everything in one transaction. */
 export async function runSync(db: Db, read: () => Promise<PlaneSnapshot>): Promise<SyncResult> {
   let runId: string | null;

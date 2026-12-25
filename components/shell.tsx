@@ -4,9 +4,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { logout, refreshNow } from "../app/actions.ts";
-import type { Job, Snapshot } from "../lib/board.ts";
+import type { Job, Snapshot, Speed } from "../lib/board.ts";
 import { ago, todayAt } from "../lib/dates.ts";
-import { type Filters, NO_FILTERS, applyFilters, isDue, isStale, toCsv } from "../lib/metrics.ts";
+import { type Filters, NO_FILTERS, RESUME_NAMES, SPEED_NAMES, applyFilters, isDue, isStale, shouldAutoSync, toCsv } from "../lib/metrics.ts";
 import { plural } from "./bits.tsx";
 import { Drawer } from "./drawer.tsx";
 import { Icon, type IconName, Mark } from "./icons.tsx";
@@ -51,6 +51,18 @@ const PAGES: { href: string; name: string; icon: IconName }[] = [
 const FAILURES: Record<string, string> = {
   config: "The Plane key is not set up yet.", plane_auth: "Plane refused the key.",
   plane_rate_limited: "Plane is limiting requests. Try again in a minute.", database: "The database did not answer.",
+};
+
+const failure = (code?: string) => (code && FAILURES[code]) ?? "Nothing was changed. See Sync status.";
+
+/** When this browser last started a sync by itself. Shared by its tabs. */
+const LAST_TRY = "auto-sync-at";
+const lastTry = () => {
+  try {
+    return Number(localStorage.getItem(LAST_TRY)) || 0;
+  } catch {
+    return Infinity; // without storage a failing sync could repeat on every visit, so do not start one
+  }
 };
 
 function setTheme() {
@@ -160,9 +172,30 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
         setTimeout(() => router.refresh(), 10_000);
       }
       else if (result?.status === "demo") toast("Demo mode", "These are invented applications, so there is nothing to sync");
-      else toast("The sync did not finish", (result && FAILURES[result.code]) ?? "Nothing was changed. See Sync status.", true);
+      else toast("The sync did not finish", failure(result?.status === "failed" ? result.code : undefined), true);
     });
   }, [router, toast]);
+  // GitHub skips some hourly runs. Opening the site, or coming back to it, starts one sync when the data is old.
+  // It is not a transition, because React would hold back page changes until it ended.
+  const lastOk = snapshot.last_ok_at;
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      const at = Date.now();
+      const tried = lastTry();
+      if (!Number.isFinite(tried) || !shouldAutoSync(lastOk, tried, at)) return;
+      localStorage.setItem(LAST_TRY, String(at));
+      void refreshNow(true).catch(() => null).then((result) => {
+        setNow(Date.now());
+        if (result?.status === "recent") router.refresh();
+        else if (result?.status === "busy") setTimeout(() => router.refresh(), 10_000);
+        else if (!result || result.status === "failed") toast("The sync did not finish", failure(result?.code), true);
+      });
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [lastOk, router, toast]);
   const exportCsv = useCallback((list: Job[]) => {
     const url = URL.createObjectURL(new Blob(["\uFEFF", toCsv(list, today)], { type: "text/csv" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `applications-${today}.csv` });
@@ -255,7 +288,7 @@ export function Notices() {
   const { snapshot, now, filters, setFilters, jobs, refresh, refreshing } = useBoard();
   const applied = (list: Job[]) => list.filter((j) => j.applied).length;
   const hidden = applied(snapshot.jobs) - applied(jobs);
-  const active = filters.tracks.length || filters.from || filters.to || !filters.backfilled;
+  const active = filters.tracks.length || filters.speeds.length || filters.resumes.length || filters.from || filters.to || !filters.backfilled;
   const last = snapshot.last_ok_at;
   return (
     <>
@@ -270,6 +303,8 @@ export function Notices() {
         <div className="chips">
           Filtered:
           {filters.tracks.map((t) => <span key={t}>{t}</span>)}
+          {filters.speeds.map((s) => <span key={s}>{s === "unknown" ? "Speed unknown" : SPEED_NAMES[s as Speed]}</span>)}
+          {filters.resumes.map((r) => <span key={r}>Resume: {RESUME_NAMES[r as Job["resume"]].toLowerCase()}</span>)}
           {filters.from && <span>From {filters.from}</span>}
           {filters.to && <span>To {filters.to}</span>}
           {!filters.backfilled && <span>Without backfilled jobs</span>}

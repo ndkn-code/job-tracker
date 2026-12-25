@@ -66,6 +66,30 @@ Names are in `.env.example`.
   the workflow then calls `POST /api/sync/warm` with the same secret to load the new rows. If that call fails,
   the next visit shows the old rows once and loads the new ones behind it.
 - "Refresh now" runs the same sync on the server for the signed-in user. The secret never reaches the browser.
+- GitHub skips some hourly runs. When you open the site or come back to its tab and the last good sync is over 60
+  minutes old, the page starts one sync in the background through the same path. It shows a message only if that fails,
+  and a browser does not try again by itself for an hour. The single running slot covers this sync too.
+
+### What to write in Plane
+
+Each fact is optional. A missing or unreadable one is shown as unknown and counted, never guessed.
+
+| Fact | In Plane |
+| --- | --- |
+| Applied date | The start date. |
+| Posting date | A line or paragraph of its own in the description: `Posted: 2026-12-23` or `Posted: 2026-12-23T14:05:00Z`. |
+| Exact time applied | The same way: `Applied: 2026-12-23T16:30:00-06:00`. It needs a zone and must fall on the start date in Chicago. |
+| Resume | Label `resume: tailored` or `resume: master` (shown as "Generic"). Neither or both means not recorded. |
+| Referral | Label `referral`. |
+| Outreach | Label `outreach: sent` or `outreach: replied`. |
+
+A posting date in the future or after the applied date counts as unknown, and so do two `Posted:` lines that disagree.
+
+### Activity
+
+`status_changes` and `fact_changes` (outreach, referral, resume) are append only and dated the day a sync first saw the
+change. What a job holds the first time these facts are read is a baseline: the job panel lists it without a date and no
+change is recorded. A job that first appears after that is "Added". Plane comments are never read.
 
 GitHub turns off scheduled workflows in a public repo after 60 days without repo activity. If syncs stop,
 turn the workflow back on in the Actions tab.
@@ -78,7 +102,8 @@ If the database is down the count is kept in memory instead. Every page, action 
 
 ### Privacy
 
-The description is read in memory for one thing, the hostname of the posting link, and then dropped. The
+The description is read in memory for three things, the hostname of the posting link and the `Posted:` and `Applied:`
+dates, and then dropped. The
 stored fields are the columns of `applications`, nothing else. Emails and sponsorship or visa wording are
 removed from titles. A person's name typed into a title cannot be detected, nor can unusual visa wording, so keep both
 out of titles.
@@ -86,7 +111,7 @@ Errors are short codes, never response bodies.
 
 ## Metrics
 
-Defined once, in `migrations/002_views.sql`. "Ever reached" uses the current status plus all recorded history.
+Defined once, in `migrations/002_views.sql` and `migrations/007_speed_resume_activity.sql`. "Ever reached" uses the current status plus all recorded history.
 Reference items are left out everywhere.
 
 | Metric | Definition | Denominator |
@@ -97,16 +122,33 @@ Reference items are left out everywhere.
 | Offer | Ever reached Offer. | Applied |
 | Interviewing | Status is Interviewing now. | none |
 | Per day, per week | Applied jobs by `applied_on`. Weeks start on Monday. Jobs without a date appear only in `applied_date_unknown`. | none |
-| Rate by track, site, outreach | Replied, or positive replies, in the group. | Applied in the same group |
+| Rate by speed, resume, track, site, referral and outreach | Replied, or positive replies, in the group. | Applied in the same group |
 | Follow-up list | Submitted, never replied, still in Plane, applied 14 or more days ago. Jobs without a date cannot be listed. | none |
 
 - A rate is null when its group has fewer than 10 applied jobs. Counts are always there.
 - A job with two tracks counts once in totals and once under each track, so track rows can add up to more.
 - Outreach means the label `outreach: sent` or `outreach: replied`. A reply to outreach is not a reply to the
   application.
+- Referral, Outreach sent and None are three separate groups. A job with both a referral and outreach is a Referral.
+- These are small numbers. A gap between two groups does not show what caused it.
 - The job site is `Other` when there is no link or the host is not a known one.
   A `gh_jid` in a link to a company's own site means Greenhouse.
 - "Today" is the date in Chicago (`app_today()`).
+
+### Speed
+
+How long after the posting the application went out, decided by `application_speed()` in SQL.
+
+| Bucket | Both times known | A date on either side |
+| --- | --- | --- |
+| Within 24 hours | 24 hours or less | Same calendar day |
+| 24 to 48 hours | 48 hours or less | Next day |
+| 2 to 7 days | 168 hours or less | 2 to 7 days later |
+| Over 7 days | More | More |
+| Unknown | No posting date or no applied date | Same |
+
+Calendar days are Chicago days, so "next day" can be less than 24 real hours. "Within 48 hours" is the first two buckets
+together. The median time to apply uses calendar days for every job, the one unit they all have, and needs 10 jobs.
 
 ### Tabs in the table
 
@@ -126,7 +168,7 @@ changes is the day the sync saw it. The amber line in the weekly charts counts j
 answered at any time, while the calendar shows replies on the day they came.
 
 Views: `application_board` (one row per job for the page), `metric_by_tab`, `metric_totals`, `metric_by_status`, `metric_applied_by_day`, `metric_applied_by_week`,
-`metric_funnel`, `metric_by_track`, `metric_by_site`, `metric_by_outreach`, `follow_up_list`,
+`metric_funnel`, `metric_by_track`, `metric_by_site`, `metric_by_outreach`, `metric_by_speed`, `metric_by_resume`, `metric_speed_totals`, `follow_up_list`,
 `last_successful_sync` (stale after 3 hours), and `application_facts` with one row per job.
 
 ## Past status changes

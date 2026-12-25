@@ -3,7 +3,7 @@ import { daysBetween } from "./dates.ts";
 
 export type EventKind = "due" | "posted" | "added" | "applied" | "status" | "referral" | "resume" | "outreach";
 /** `on` is null when the value was already there before changes were recorded, or its date is unknown. */
-export type JobEvent = { kind: EventKind; on: string | null; title: string; detail?: string; status?: string };
+export type JobEvent = { kind: EventKind; on: string | null; title: string; detail?: string; from?: string | null; status?: string };
 
 const many = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
 export const RESUME_NAMES = { tailored: "Tailored", master: "Generic", not_recorded: "Not recorded" } as const;
@@ -61,7 +61,7 @@ export function jobEvents(j: Job, today: string): { upcoming: JobEvent[]; dated:
   for (const h of j.history) {
     // The application itself is already an entry on that day.
     if (h.to === "Submitted" && h.on === j.applied_on) continue;
-    dated.push({ kind: "status", on: h.on, title: h.from ? `${h.from} to ${h.to}` : h.to, status: h.to });
+    dated.push({ kind: "status", on: h.on, title: h.from ? `${h.from} to ${h.to}` : h.to, from: h.from, status: h.to });
   }
   for (const c of j.changes) dated.push({ kind: c.fact, on: c.on, title: describe(c) });
 
@@ -77,10 +77,11 @@ const newestFirst = (events: JobEvent[]) => events.reverse().sort((a, b) => b.on
 
 export type Entry = JobEvent & { job: Job; on: string };
 
-/** Dated entries of every job up to today. Postings are left out: they are the employer's doing, and "Applied" gives the gap. */
+/** Dated entries of every job up to today. Postings are left out: they are the employer's doing, and "Applied" gives the gap.
+ * "Added" is left out for a job that was applied to on the same day. */
 export function recentActivity(jobs: Job[], today: string): Entry[] {
   return jobs
     .flatMap((job) => jobEvents(job, today).dated.map((e) => ({ ...e, job, on: e.on! })))
-    .filter((e) => e.kind !== "posted" && e.on <= today)
+    .filter((e) => e.kind !== "posted" && !(e.kind === "added" && e.on === e.job.applied_on) && e.on <= today)
     .sort((a, b) => b.on.localeCompare(a.on));
 }
