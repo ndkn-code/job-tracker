@@ -25,14 +25,14 @@ test("a missing or short secret refuses everyone", async () => {
   expect((await call("Bearer short", ok, "short")).code).toBe(401);
 });
 
-test("revalidates only after a successful sync", async () => {
+test("revalidates after a finished sync, and never quotes an error", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   const auth = `Bearer ${secret}`;
   expect(await call(auth, ok)).toEqual({ code: 200, body: { status: "ok" }, ran: 1, revalidated: 1 });
   expect(await call(auth, { status: "busy" })).toMatchObject({ code: 202, revalidated: 0 });
-  expect(await call(auth, { status: "failed", code: "plane_auth" })).toMatchObject({ code: 502, revalidated: 0 });
+  expect(await call(auth, { status: "failed", code: "plane_auth" })).toMatchObject({ code: 502, revalidated: 1 });
   const thrown = await call(auth, new Error("postgres://secret-host"));
-  expect(thrown).toMatchObject({ code: 502, revalidated: 0 });
+  expect(thrown).toMatchObject({ code: 502, revalidated: 1 });
   expect(JSON.stringify(thrown.body)).not.toContain("secret-host");
 });
 

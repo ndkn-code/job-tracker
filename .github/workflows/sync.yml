@@ -21,11 +21,14 @@ jobs:
           SYNC_URL: ${{ secrets.SYNC_URL }}
           SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
         # The log is public: print only the outcome, never a response body or an error from curl.
+        # The second call loads the new rows into the page cache. If it fails, the next visit does it.
         run: |
-          code=$(printf 'Authorization: Bearer %s' "$SYNC_SECRET" |
-            curl --silent --output /dev/null --write-out '%{http_code}' --max-time 150 \
-              --request POST --header @- "$SYNC_URL" 2>/dev/null) || code=000
-          case "$code" in
-            200|202) echo "sync OK" ;;
+          post() {
+            printf 'Authorization: Bearer %s' "$SYNC_SECRET" |
+              curl --silent --output /dev/null --write-out '%{http_code}' --max-time 150 \
+                --request POST --header @- "$1" 2>/dev/null || true
+          }
+          case "$(post "$SYNC_URL")" in
+            200|202) post "$SYNC_URL/warm" >/dev/null; echo "sync OK" ;;
             *) echo "sync failed"; exit 1 ;;
           esac

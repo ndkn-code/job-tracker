@@ -30,7 +30,9 @@
     "typecheck": "tsc --noEmit",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
     "db:history": "node --env-file-if-exists=.env.local scripts/load-history.ts",
-    "check:dev": "node --env-file=.env.local scripts/check-dev.ts"
+    "check:dev": "node --env-file=.env.local scripts/check-dev.ts",
+    "password": "node scripts/hash-password.ts",
+    "demo:build": "node scripts/build-demo.ts"
   },
   "engines": {
     "node": ">=24"

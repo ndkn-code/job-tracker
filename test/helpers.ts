@@ -7,9 +7,8 @@ import type { FakePlane } from "./fake-plane.ts";
 
 export const config = { apiKey: "test-key", workspace: "demo", project: "p1", baseUrl: "https://plane.test/api/v1" };
 
-/** Migrated once per test file with a fixed "today" of 2026-03-31, then cloned for each test. */
-let template: Promise<PGlite> | undefined;
-async function migrated(): Promise<PGlite> {
+/** The real migrations with a fixed "today" of 2026-03-31. */
+export async function migrated(): Promise<PGlite> {
   const pg = await PGlite.create();
   const folder = new URL("../migrations/", import.meta.url);
   for (const f of readdirSync(folder).sort()) await pg.exec(readFileSync(new URL(f, folder), "utf8"));
@@ -17,9 +16,10 @@ async function migrated(): Promise<PGlite> {
   return pg;
 }
 
-/** An isolated in-process Postgres with the real migrations. */
+/** An isolated in-process Postgres. test/global-setup.ts builds one image that every test loads. */
 export async function testDb(): Promise<Db & { close(): Promise<void> }> {
-  const pg = (await (await (template ??= migrated())).clone()) as PGlite;
+  const image = process.env.TEST_DB_IMAGE;
+  const pg = image ? await PGlite.create({ loadDataDir: new Blob([readFileSync(image)]) }) : await migrated();
   return {
     query: async (text, params) => (await pg.query<Row>(text, params)).rows,
     transaction: (statements) =>

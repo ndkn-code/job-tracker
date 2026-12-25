@@ -27,11 +27,9 @@ export async function handleSync(
   } catch {
     result = { status: "failed", code: "config" };
   }
-  if (result.status === "ok") {
-    deps.revalidate();
-    return reply(200, { status: "ok" });
-  }
   if (result.status === "busy") return reply(202, { status: "busy" });
+  deps.revalidate(); // after a failure too, so the sync status page can show it
+  if (result.status === "ok") return reply(200, { status: "ok" });
   console.error(`sync failed: ${result.code}`);
   return reply(502, result);
 }
