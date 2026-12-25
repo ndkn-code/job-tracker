@@ -5,7 +5,14 @@ import { dbFromEnv } from "./db.ts";
 export const CACHE_TAG = "dashboard";
 export const isDemo = () => process.env.DEMO_MODE === "1";
 
-const read = async () => readBoard(dbFromEnv());
+const read = async () => {
+  try {
+    return await readBoard(dbFromEnv());
+  } catch {
+    // Next.js logs what is thrown here, and driver errors can name the host or quote a query.
+    throw new Error("database");
+  }
+};
 // Next.js builds the cache key from the function's source text, which can differ between the page and the
 // warm-up route once minified. A fixed text makes them share one entry. Raise the version below when the
 // shape of Snapshot changes, because entries outlive a deployment.

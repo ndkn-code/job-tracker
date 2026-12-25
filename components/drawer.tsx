@@ -1,0 +1,118 @@
+"use client";
+
+import { useEffect, useMemo, useRef } from "react";
+import type { Job } from "../lib/board.ts";
+import { daysBetween, numericDate } from "../lib/dates.ts";
+import { byWeek, daysToReply, daysWaiting, isDue, outcomes } from "../lib/metrics.ts";
+import { OUTCOME_COLORS, StatusPill, Tile, plural } from "./bits.tsx";
+import { WeekChart, WeekLegend, WeekTable } from "./chart.tsx";
+import { Icon } from "./icons.tsx";
+import { useBoard } from "./shell.tsx";
+
+function headline(job: Job, today: string): [string, string, string] {
+  const waiting = daysWaiting(job, today);
+  const reply = daysToReply(job);
+  const applied = job.applied_on ? `Applied ${numericDate(job.applied_on)}` : "Date unknown";
+  if (!job.applied) return [job.status, "", "Not applied yet, so it is not in any rate"];
+  if (waiting !== null) return [String(waiting), waiting === 1 ? "day waiting" : "days waiting", `${applied} · no reply yet`];
+  if (reply !== null) return [String(reply), reply === 1 ? "day to first reply" : "days to first reply", `${applied} · replied ${numericDate(job.first_reply_on!)}`];
+  if (job.replied) return ["Replied", "", `${applied} · reply date not recorded`];
+  return [job.phase === "open" ? "Waiting" : job.status, "", job.phase === "open" ? "Date unknown · no reply yet" : `${applied} · closed without a reply`];
+}
+
+function dueNote(job: Job, today: string): string {
+  if (!job.follow_up_on) return "";
+  const days = daysBetween(today, job.follow_up_on);
+  if (days > 0) return `in ${plural(days, "day")}`;
+  return days === 0 ? "due today" : `${plural(-days, "day")} late`;
+}
+
+export function Drawer({ job, onClose, planeUrl }: { job: Job; onClose: () => void; planeUrl: string | null }) {
+  const { jobs, today, toast } = useBoard();
+  const panel = useRef<HTMLDivElement>(null);
+  const track = job.tracks[0];
+  const sameTrack = useMemo(() => jobs.filter((j) => j.tracks.includes(track)), [jobs, track]);
+  const weeks = byWeek(sameTrack, today, 12);
+  const ends = outcomes(sameTrack).filter((o) => o.jobs > 0);
+  const [big, unit, note] = headline(job, today);
+
+  useEffect(() => {
+    panel.current?.focus();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [onClose]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(job.identifier);
+      toast("Job ID copied", `${job.identifier} · ${job.company}`);
+    } catch {
+      toast("Could not copy", `The ID is ${job.identifier}`, true);
+    }
+  };
+
+  return (
+    <div className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabIndex={-1} ref={panel}>
+      <header>
+        <Tile name={job.company} size="lg" />
+        <div style={{ minWidth: 0 }}>
+          <h2 id="drawer-title" className="clip">{job.company}</h2>
+          <p className="two">{[job.role, job.location, job.identifier].filter(Boolean).join(" · ")}</p>
+        </div>
+        <button className="square" type="button" aria-label="Close" onClick={onClose}><Icon name="close" size={12} /></button>
+      </header>
+      <div className="drawer-body">
+        <div className="big">
+          <p><b>{big}</b>{unit && <span className="unit">{unit}</span>}</p>
+          <StatusPill status={job.status} due={isDue(job, today)} />
+        </div>
+        <p>{note}</p>
+
+        <section className="plot">
+          <div className="plot-head"><h3 style={{ fontSize: "inherit" }}>{track} · last 12 weeks</h3><WeekLegend /></div>
+          <WeekChart weeks={weeks} label={`${track} applications per week`} />
+          <WeekTable weeks={weeks} />
+        </section>
+
+        <h3 className="label">Details</h3>
+        <dl className="facts">
+          <div><dt>Applied</dt><dd className="num">{job.applied_on ? numericDate(job.applied_on) : job.applied ? "Date unknown" : "Not applied"}</dd></div>
+          <div><dt>Follow-up due</dt><dd className="num">{job.follow_up_on ? <>{numericDate(job.follow_up_on)}<small>{dueNote(job, today)}</small></> : job.phase === "open" && !job.applied_on ? "Date unknown" : "None"}</dd></div>
+          <div><dt>Track</dt><dd>{job.tracks.join(", ")}</dd></div>
+          <div><dt>Job site</dt><dd><span className="tag">{job.site}</span></dd></div>
+          <div><dt>Outreach</dt><dd>{{ none: "None", sent: "Sent", replied: "Sent, and they wrote back" }[job.outreach]}</dd></div>
+          <div><dt>Backfilled</dt><dd>{job.is_backfilled ? "Yes, status may be old" : "No"}</dd></div>
+          {!job.in_plane && <div><dt>In Plane</dt><dd>No longer listed</dd></div>}
+        </dl>
+
+        {ends.length > 0 && (
+          <>
+            <h3 className="label">Outcomes for {track}</h3>
+            <div className="seg flat" aria-hidden="true">
+              {ends.map((o) => <i key={o.name} style={{ flex: `${o.jobs} 1 0`, background: OUTCOME_COLORS[o.name] }} />)}
+            </div>
+            <ul className="legend wide">
+              {ends.map((o) => <li key={o.name} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><i className="key" style={{ background: OUTCOME_COLORS[o.name] }} />{o.name} {o.jobs}</li>)}
+            </ul>
+          </>
+        )}
+
+        <h3 className="label">Status history</h3>
+        {job.history.length ? (
+          <ol className="log">
+            {job.history.toReversed().map((h, i) => (
+              <li key={i}><span className="tile"><Icon name="file" size={12} /></span><span className="num">{numericDate(h.on)}</span><StatusPill status={h.to} /></li>
+            ))}
+          </ol>
+        ) : <p className="muted">No changes recorded yet.</p>}
+      </div>
+      <footer>
+        <button className="btn" type="button" onClick={copy}><Icon name="copy" />Copy ID</button>
+        {planeUrl && (
+          <a className="btn solid" href={`${planeUrl}${job.identifier}/`} target="_blank" rel="noopener noreferrer"><Icon name="external" />Open in Plane</a>
+        )}
+      </footer>
+    </div>
+  );
+}
