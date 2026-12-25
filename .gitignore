@@ -6,3 +6,7 @@ node_modules/
 .neon
 .vercel
 .DS_Store
+*.tsbuildinfo
+next-env.d.ts
+# Real application history is never committed.
+*.csv
