@@ -1,10 +1,18 @@
 # Job tracker
 
-A private record of job applications: Plane is the source of truth, an hourly sync copies the useful
-fields to Neon Postgres, and SQL views compute the metrics. This repo holds the backend only. There is no
-dashboard, login or refresh button yet, and `POST /api/sync` is the only route.
+A private dashboard for job applications. Plane is the source of truth, an hourly sync copies the useful
+fields to Neon Postgres, SQL views compute the metrics, and a password-protected page shows them.
 
-    Plane  ->  POST /api/sync (hourly, GitHub Actions)  ->  Neon tables  ->  SQL views
+    Plane  ->  POST /api/sync (hourly, GitHub Actions)  ->  Neon tables  ->  SQL views  ->  cached dashboard
+
+## Try it without any keys
+
+    npm install && npm run password        # prints AUTH_PASSWORD_HASH and SESSION_SECRET
+    npm run build
+    DEMO_MODE=1 AUTH_PASSWORD_HASH=... SESSION_SECRET=... npm start
+
+`DEMO_MODE=1` shows invented applications and never connects to the database. It still asks for the password.
+The data is in `lib/demo/snapshot.json`, built by `npm run demo:build`, and its dates move with the calendar.
 
 ## Commands
 
@@ -13,6 +21,7 @@ dashboard, login or refresh button yet, and `POST /api/sync` is the only route.
 | `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` | Checks. Tests use an in-process Postgres and need no keys. |
 | `npm run db:migrate` | Applies new files from `migrations/`. |
 | `npm run db:history -- history.csv` | Loads past status changes. |
+| `npm run password` | Asks for a password and prints the two login settings. |
 | `npm run check:dev` | Runs the built app against a fake Plane server and the Neon dev branch. |
 
 The database commands read `.env.local`. They ask the server for its branch id and stop unless it is the
@@ -31,10 +40,11 @@ Names are in `.env.example`.
 | `DATABASE_URL` | Vercel, `.env.local` | Pooled Neon connection string. |
 | `DATABASE_URL_UNPOOLED`, `NEON_BRANCH`, `NEON_BRANCH_ID` | `.env.local` | Used by the scripts only. |
 | `PLANE_API_KEY`, `PLANE_WORKSPACE_SLUG`, `PLANE_PROJECT_ID` | Vercel | Only GET requests are ever sent. |
+| `AUTH_PASSWORD_HASH`, `SESSION_SECRET` | Vercel | From `npm run password`. Changing either one signs out every session. |
 | `SYNC_SECRET` | Vercel and GitHub Actions secrets | Same value in both, at least 32 characters: `openssl rand -hex 32`. |
 | `SYNC_URL` | GitHub Actions secrets | `https://<domain>/api/sync` |
 
-`DEMO_MODE=1` blocks every database connection. `PLANE_API_BASE` is for local tests only.
+`PLANE_API_BASE` is for local tests only.
 
 ## Sync
 
@@ -49,11 +59,19 @@ Names are in `.env.example`.
 - Rate limits: it waits for the reset time Plane sends, within a 90 second budget.
 - Responses: `200` ok, `202` already running, `401` wrong secret, `502` failed with a short code. The code is
   also saved in `sync_runs.error_code`.
-- A success revalidates the Next.js cache tag `dashboard`. Nothing uses that tag yet. It serves old data
-  once and refreshes on the next request, so the future dashboard should be requested once after each sync.
+- The page reads its rows from the Next.js cache, not the database. A finished sync marks that cache as old, and
+  the workflow then calls `POST /api/sync/warm` with the same secret to load the new rows. If that call fails,
+  the next visit shows the old rows once and loads the new ones behind it.
+- "Refresh now" runs the same sync on the server for the signed-in user. The secret never reaches the browser.
 
 GitHub turns off scheduled workflows in a public repo after 60 days without repo activity. If syncs stop,
 turn the workflow back on in the Actions tab.
+
+### Login
+
+One password, kept as a scrypt hash. A signed, httpOnly cookie lasts 30 days. Five attempts per address and 60
+in total are allowed every 15 minutes, counted in `login_attempts` under a keyed hash, so no address is stored.
+If the database is down the count is kept in memory instead. Every page, action and route checks access itself.
 
 ### Privacy
 
@@ -85,7 +103,24 @@ Reference items are left out everywhere.
 - The job site is `Other` when there is no link or the host is not a known one.
 - "Today" is the date in Chicago (`app_today()`).
 
-Views: `metric_totals`, `metric_by_status`, `metric_applied_by_day`, `metric_applied_by_week`,
+### Tabs in the table
+
+Every applied job is in exactly one tab besides All (`metric_by_tab`). They describe where a job stands now, so
+Replied is smaller than the reply count: a job that was answered with a rejection is under Closed.
+
+| Tab | Jobs |
+| --- | --- |
+| Follow up | The follow-up list above. |
+| Waiting | Other applied jobs with no reply, including those without a date. |
+| Replied | Ever had a reply and not closed: in practice Assessment, Interviewing and Offer. |
+| Closed | Status is Rejected, Withdrawn or Skipped now. |
+
+The browser sums the per-job flags from `application_board`, so filters are instant. `test/board.test.ts` checks
+that those sums equal the SQL views. "Days to first reply" uses the first recorded reply date, which for synced
+changes is the day the sync saw it. The amber line in the weekly charts counts jobs sent that week that were
+answered at any time, while the calendar shows replies on the day they came.
+
+Views: `application_board` (one row per job for the page), `metric_by_tab`, `metric_totals`, `metric_by_status`, `metric_applied_by_day`, `metric_applied_by_week`,
 `metric_funnel`, `metric_by_track`, `metric_by_site`, `metric_by_outreach`, `follow_up_list`,
 `last_successful_sync` (stale after 3 hours), and `application_facts` with one row per job.
 
@@ -97,3 +132,8 @@ Views: `metric_totals`, `metric_by_status`, `metric_applied_by_day`, `metric_app
 Run a sync first, so the jobs exist. The whole file is refused if any line is invalid, and messages give line
 numbers only. Loading a file twice adds nothing. `status_changes` is append only, so check dates before
 loading. All `.csv` files are gitignored.
+
+## Design
+
+Geist is self-hosted from `app/fonts` under the SIL Open Font License. Company tiles are monograms, because
+fetching logos would tell another service where the applications went.
