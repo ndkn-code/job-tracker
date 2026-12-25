@@ -56,7 +56,7 @@ export function totals(jobs: Job[], today: string) {
     offers: count(jobs, (j) => j.offer),
     interviewing: count(jobs, (j) => j.interviewing),
     assessments: count(jobs, (j) => j.status === "Assessment"),
-    thisWeek: count(jobs, (j) => j.applied && j.applied_on !== null && j.applied_on >= week && j.applied_on <= today),
+    thisWeek: count(jobs, (j) => j.applied && j.applied_on !== null && j.applied_on >= week && j.applied_on < addDays(week, 7)),
     dateUnknown: count(jobs, (j) => j.applied && j.applied_on === null),
     due: count(jobs, (j) => isDue(j, today)),
     dueSoon: count(jobs, (j) => j.follow_up_on !== null && j.follow_up_on > today && j.follow_up_on <= soon),

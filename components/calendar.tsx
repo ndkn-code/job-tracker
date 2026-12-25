@@ -32,7 +32,7 @@ export function Calendar({ jobs, today }: { jobs: Job[]; today: string }) {
   return (
     <section className="card">
       <div className="card-head">
-        <h2>Activity calendar</h2><span className="count" title="Applications in these five weeks">{shown}</span>
+        <h2>Activity calendar</h2><span className="count" title="Applications sent up to today in these five weeks">{shown}</span>
         <span className="legend push">
           <span><i className="key" style={{ background: "var(--blue-1)" }} />1 to 4</span>
           <span><i className="key" style={{ background: "var(--blue-2)" }} />5 to 14</span>

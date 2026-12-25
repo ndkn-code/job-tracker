@@ -149,7 +149,7 @@ export function JobTable({ title, tabs, empty }: { title: string; tabs: TableTab
     };
     move();
     document.fonts.ready.then(move);
-  }, [tabId, tabs]);
+  }, [tabId, tabs, search]);
 
   useEffect(() => {
     if (!filtering) return;
@@ -182,7 +182,7 @@ export function JobTable({ title, tabs, empty }: { title: string; tabs: TableTab
           <span className="thumb" style={{ transform: "translateX(var(--x, 0))", width: "var(--w, 0)" }} />
           {tabs.map((t) => (
             <button key={t.id} type="button" role="tab" id={`${id}-${t.id}`} aria-selected={t.id === tab.id} aria-controls={`${id}-panel`} tabIndex={t.id === tab.id ? 0 : -1} onClick={() => choose(t)}>
-              {t.name} <span className="count">{t.jobs.length}</span>
+              {t.name} <span className="count">{search.trim() ? t.jobs.filter((j) => matches(j, search)).length : t.jobs.length}</span>
             </button>
           ))}
         </div>
@@ -209,7 +209,8 @@ export function JobTable({ title, tabs, empty }: { title: string; tabs: TableTab
         {!list.length && (
           <div className="empty">
             <b>{search.trim() ? `Nothing matches "${search.trim()}"` : empty}</b>
-            {search.trim() ? <button className="btn" type="button" onClick={() => setQuery("")}>Clear search</button> : active > 0 && <span>Some jobs are hidden by the filters.</span>}
+            {active > 0 && <span>Some jobs are hidden by the filters.</span>}
+            {search.trim() && <button className="btn" type="button" onClick={() => setQuery("")}>Clear search</button>}
           </div>
         )}
         {list.length > rows.length && (

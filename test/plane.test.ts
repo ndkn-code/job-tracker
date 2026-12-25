@@ -88,3 +88,13 @@ test.each([
 test("missing keys are a config error", () => {
   expect(() => planeConfigFromEnv({ PLANE_API_KEY: "x" })).toThrow("config");
 });
+
+test("keeps waiting through a rate limit that names no reset time", async () => {
+  const plane = new FakePlane(ITEMS);
+  let clock = 0;
+  let refusals = 0;
+  plane.intercept = () => (clock < 60_000 ? (refusals++, new Response("", { status: 429 })) : undefined);
+  const result = await readPlane(config, { fetch: plane.fetch, now: () => clock, sleep: async (ms) => void (clock += ms) });
+  expect(refusals).toBeGreaterThan(4);
+  expect(result.items.length).toBe(ITEMS.length);
+});

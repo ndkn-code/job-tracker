@@ -100,4 +100,5 @@ test("a bad CSV is refused with line numbers only", () => {
   const bad = "identifier,status,changed_on\r\nDEMO-1,Sumbitted,2026-03-01\r\nDEMO-1,Offer,2026-02-30\r\nsecret,Offer,2026-03-01";
   expect(() => parseHistory(bad)).toThrow("line 2: unknown status\nline 3: bad date, use YYYY-MM-DD\nline 4: bad identifier");
   expect(() => parseHistory("a,b\n")).toThrow("line 1");
+  expect(() => parseHistory("identifier,status,changed_on\nDEMO-1,Offer,2026-04-01", "2026-03-31")).toThrow("line 2: the date is in the future");
 });

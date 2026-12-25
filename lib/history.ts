@@ -1,4 +1,5 @@
 import type { Db } from "./db.ts";
+import { todayAt } from "./dates.ts";
 import { STATUSES } from "./transform.ts";
 
 export type HistoryRow = { line: number; identifier: string; status: string; changed_on: string };
@@ -10,7 +11,7 @@ function isRealDay(s: string): boolean {
 }
 
 /** Parses `identifier,status,changed_on`. Errors name the line, never its contents. */
-export function parseHistory(csv: string): HistoryRow[] {
+export function parseHistory(csv: string, today = todayAt(Date.now())): HistoryRow[] {
   const lines = csv.replace(/^\uFEFF/, "").split(/\r?\n/);
   const cells = (l: string) => l.split(",").map((c) => c.trim().replace(/^"(.*)"$/, "$1").trim());
   if (cells(lines[0]).join(",").toLowerCase() !== "identifier,status,changed_on") {
@@ -27,6 +28,7 @@ export function parseHistory(csv: string): HistoryRow[] {
     else if (!/^[A-Za-z0-9_]+-\d+$/.test(identifier)) problems.push(`line ${line}: bad identifier`);
     else if (!status) problems.push(`line ${line}: unknown status`);
     else if (!isRealDay(changed_on)) problems.push(`line ${line}: bad date, use YYYY-MM-DD`);
+    else if (changed_on > today) problems.push(`line ${line}: the date is in the future`);
     else rows.push({ line, identifier: identifier.toUpperCase(), status, changed_on });
   });
   if (problems.length) throw new Error(problems.join("\n"));

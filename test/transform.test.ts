@@ -17,6 +17,30 @@ test.each([
   ["Alder no sponsorship", "Alder", null, null],
   ["Alder - Analyst pat@example.test", "Alder", "Analyst", null],
   ["Visa - Data Analyst (Austin)", "Visa", "Data Analyst", "Austin"],
+  ["Visa - Product Manager, Visa Direct (Austin, TX)", "Visa", "Product Manager, Visa Direct", "Austin, TX"],
+  ["Alder - Product Manager, Sponsored Products (Seattle, WA)", "Alder", "Product Manager, Sponsored Products", "Seattle, WA"],
+  ["Alder - Sponsored Programs Analyst (Houston, TX)", "Alder", "Sponsored Programs Analyst", "Houston, TX"],
+  ["Alder - Plan Sponsor Data Analyst (Westlake, TX)", "Alder", "Plan Sponsor Data Analyst", "Westlake, TX"],
+  ["Alder - Analyst, Works With Sponsors (NYC)", "Alder", "Analyst, Works With Sponsors", "NYC"],
+  ["Alder - Product Manager, Citizen Services (Plano, TX)", "Alder", "Product Manager, Citizen Services", "Plano, TX"],
+  ["First Citizens Wealth - Commercial Business Analyst", "First Citizens Wealth", "Commercial Business Analyst", null],
+  ["Alder - CPT Coding Data Analyst (Remote)", "Alder", "CPT Coding Data Analyst", "Remote"],
+  ["Alder - Opt-In Marketing Analyst (Remote)", "Alder", "Opt-In Marketing Analyst", "Remote"],
+  ["Alder - Analyst (Citizens Plaza, Dallas)", "Alder", "Analyst", "Citizens Plaza, Dallas"],
+  ["Alder - Data Analyst, H1B ok (Austin, TX)", "Alder", "Data Analyst", "Austin, TX"],
+  ["Alder - Data Analyst (Austin, TX, no visa)", "Alder", "Data Analyst", "Austin, TX"],
+  ["Alder - Data Analyst (visa)", "Alder", "Data Analyst", null],
+  ["Alder - Data Analyst - does not sponsor", "Alder", "Data Analyst", null],
+  ["Alder - Data Analyst, will sponsor H1B (NYC)", "Alder", "Data Analyst", "NYC"],
+  ["Alder - Data Analyst, US citizens only (NYC)", "Alder", "Data Analyst", "NYC"],
+  ["Alder - Data Analyst, OPT/CPT ok", "Alder", "Data Analyst", null],
+  ["Alder - Data Analyst, STEM OPT eligible", "Alder", "Data Analyst", null],
+  ["Alder - Data Analyst, work authorization required", "Alder", "Data Analyst", null],
+  ["Alder H1B friendly - Data Analyst", "Alder", "Data Analyst", null],
+  ["Alder sponsors visas - Data Analyst", "Alder", "Data Analyst", null],
+  ["Data Analyst at Alder, OPT ok", "Data Analyst at Alder", null, null],
+  ["Alder: Data Analyst, visa required", "Alder: Data Analyst", null, null],
+  ["Alder - opt-in analyst, needs H1B", "Alder", "opt-in analyst", null],
 ])("parses %j", (name, company, role, location) => {
   expect(parseName(name)).toEqual({ company, role, location });
 });
@@ -39,10 +63,18 @@ test.each([
   ["https://greenhouse.io.example.test/1", "Other"],
   ["https://notlever.co/1", "Other"],
   ["https://www.linkedin.com/in/someone", "Other"],
+  ["https://www.linkedin.com/company/alder", "Other"],
+  ["https://www.linkedin.com/posts/alder-1", "Other"],
+  ["https://www.linkedin.com/comm/jobs/view/1", "LinkedIn"],
   ["https://www.linkedin.com/jobs/1 https://jobs.lever.co/a", "Lever"],
   ["no link at all", "Other"],
 ])("site of %s is %s", (text, site) => {
   expect(siteFromDescription(`<p><a href="${text}">x</a></p>`)).toBe(site);
+});
+
+test("a long title is cut without splitting an emoji", () => {
+  const { role } = parseName(`Alder - ${"x".repeat(199)}\u{1F680} y`);
+  expect(role).toBe(`${"x".repeat(199)}\u{1F680}`);
 });
 
 test("unknown and missing states become Other", () => {

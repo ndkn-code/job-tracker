@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { logout, refreshNow } from "../app/actions.ts";
 import type { Job, Snapshot } from "../lib/board.ts";
@@ -60,6 +60,7 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
   snapshot: Snapshot; serverNow: number; planeUrl: string | null; children: React.ReactNode;
 }) {
   const path = usePathname();
+  const router = useRouter();
   const [now, setNow] = useState(serverNow);
   const [filters, setFilters] = useState(NO_FILTERS);
   const [query, setQuery] = useState("");
@@ -72,14 +73,23 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
   const menu = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const tick = () => setNow(Date.now());
+    let loaded = Date.now();
+    // Also asks for newer rows every few minutes while the page is looked at, or a page left open would call itself
+    // out of date while the hourly syncs go on. This reads the cache, not the database.
+    const tick = () => {
+      const at = Date.now();
+      setNow(at);
+      if (document.visibilityState !== "visible" || at - loaded < 5 * 60_000) return;
+      loaded = at;
+      router.refresh();
+    };
     const timer = setInterval(tick, 30_000);
     document.addEventListener("visibilitychange", tick);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     if (!note) return;
@@ -118,11 +128,14 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
       const result = await refreshNow().catch(() => null);
       setNow(Date.now());
       if (result?.status === "ok") toast("Synced with Plane", `${plural(result.seen, "item")} read · ${plural(result.changes, "status change")}`);
-      else if (result?.status === "busy") toast("A sync is already running", "The numbers update when it finishes");
+      else if (result?.status === "busy") {
+        toast("A sync is already running", "The numbers update when it finishes");
+        setTimeout(() => router.refresh(), 10_000);
+      }
       else if (result?.status === "demo") toast("Demo mode", "These are invented applications, so there is nothing to sync");
       else toast("The sync did not finish", (result && FAILURES[result.code]) ?? "Nothing was changed. See Sync status.", true);
     });
-  }, [toast]);
+  }, [router, toast]);
   const exportCsv = useCallback((list: Job[]) => {
     const url = URL.createObjectURL(new Blob(["\uFEFF", toCsv(list, today)], { type: "text/csv" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `applications-${today}.csv` });

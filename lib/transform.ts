@@ -62,8 +62,8 @@ export function siteFromDescription(html: string): Site {
     const host = url.hostname.toLowerCase();
     const site = SITE_HOSTS.find(([h]) => host === h || host.endsWith(`.${h}`))?.[1];
     if (site === "LinkedIn") {
-      // A person's profile is not a job posting.
-      if (!/^\/(in|pub)\//i.test(url.pathname)) sawLinkedIn = true;
+      // Profiles, company pages and posts are not job postings.
+      if (/^\/(?:comm\/)?jobs(?:\/|$)/i.test(url.pathname)) sawLinkedIn = true;
     } else if (site) {
       return site;
     } else if (/^\d+$/.test(url.searchParams.get("gh_jid") ?? "")) {
@@ -74,27 +74,54 @@ export function siteFromDescription(html: string): Site {
   return sawLinkedIn ? "LinkedIn" : "Other";
 }
 
-const PRIVATE_TERMS =
-  /\b(?:(?:visa|h-?1b|work)[\s-]+)?(?:sponsor\w*)\b|\bh-?1b\b|\bvisas?\b|\bgreen card\b|\bwork (?:authori[sz]ation|permit)\b|\b(?:us |u\.s\. )?citizen\w*\b|\b(?:stem[\s-]+)?(?:OPT|opt[\s-]ead)\b|\bCPT\b|\bstem[\s-]+opt\b/i;
+// Notes about visas and sponsorship, with the words around them. "Sponsored Products", "Plan Sponsor", "Visa Direct"
+// and "Citizen Services" are ordinary titles, so a bare sponsor, visa or citizen is left alone.
+const LEAD = String.raw`(?:\b(?:no|not|needs?|needing|offers?|requires?|with|without|provides?|will|won't|does|doesn't|do|don't|can|can't|cannot|may)\s+)*`;
+const TRAIL = String.raw`(?:\s+(?:is|not|ok|okay|friendly|available|offered|required|needed|only|possible|eligible|accepted|unclear|unknown|yes|no)\b)`;
+const EITHER = String.raw`(?:opt|cpt)(?:\s*(?:\/|or|and)\s*(?:opt|cpt))`;
+const TOPIC = [
+  String.raw`(?:visas?|h-?1b|green card|work)\s+sponsor\w*`,
+  String.raw`sponsor\w*\s+(?:visas?|h-?1bs?|opt|cpt|green cards?)\b`,
+  String.raw`(?:no|not|needs?|offers?|requires?|without|provides?|will|won't|doesn't|don't|can't|cannot)\s+sponsor(?:ship|s|ing)?\b`,
+  String.raw`sponsorship(?=${TRAIL})`,
+  String.raw`h-?1bs?\b(?:\s+(?:visas?|transfers?|holders?))?`,
+  String.raw`(?:no|needs?|requires?|work|student|f-?1)\s+visas?\b`,
+  String.raw`visas?(?=${TRAIL})`,
+  String.raw`green cards?\b`,
+  String.raw`work\s+(?:authori[sz]ation|permits?)\b`,
+  String.raw`(?:us|u\.s\.|non)[\s-]+citizen(?:s|ship)?\b`,
+  String.raw`citizen(?:s|ship)?(?=${TRAIL})`,
+  String.raw`stem[\s-]+opt\b`,
+  String.raw`${EITHER}\b`,
+  String.raw`(?:opt|cpt)(?=${TRAIL})`,
+].join("|");
+const NOTE = new RegExp(`${LEAD}\\b(?:${TOPIC})${TRAIL}*`, "gi");
+const OPT = /\bOPT\b/g; // only in capitals, so "opt-in" is left alone
+const ONLY_NOTE = /^(?:visas?|sponsors?|sponsorship|opt|cpt|citizens?(?:hip)?)$/i;
 const EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+/g;
-// OPT and CPT only count in capitals, so "opt" inside normal text is left alone.
-const isPrivate = (s: string) => {
-  const hit = PRIVATE_TERMS.exec(s)?.[0];
-  return hit !== undefined && !/^(opt|cpt)$/.test(hit);
-};
 
-const tidy = (s: string) => s.replace(/\s+/g, " ").replace(/^[\s,;|-]+|[\s,;|-]+$/g, "").slice(0, 200);
+const tidy = (s: string) =>
+  // Array.from keeps an emoji whole. Half of one is not valid text, and Postgres refuses it.
+  Array.from(s.replace(/\s+/g, " ").replace(/^[\s,;|-]+|[\s,;|-]+$/g, "")).slice(0, 200).join("").trim();
+
+const withoutNotes = (s: string) =>
+  s
+    .replace(NOTE, " ")
+    .replace(OPT, " ")
+    .replace(/\s+([,;)\]])/g, "$1")
+    .replace(/([,;])(?:\s*[,;])+/g, "$1")
+    .replace(/[,;]\s*([)\]])/g, "$1")
+    .replace(/([([])\s*[,;]?\s*/g, "$1")
+    .replace(/\(\)|\[\]/g, " ");
 
 /** "Company - Role (Location)", tolerating missing parts and long dashes. */
 export function parseName(raw: string): Pick<ApplicationRecord, "company" | "role" | "location"> {
-  const name = raw
-    .replace(EMAIL, " ")
-    .replace(/\b(?:no|needs?|offers?|requires?|with|visa|h-?1b)\s+(?:(?:visa|h-?1b)\s+)?sponsor(?:ship|s|ed|ing)?\b/gi, " ")
-    .replace(/[([][^()[\]]*[)\]]/g, (group) => (isPrivate(group) ? " " : group));
-  const [first = "", ...others] = name.split(/\s+[-\u2013\u2014|]\s+/);
-  // The company comes first and may itself be called Visa, so only later parts are screened.
-  let rest = others.filter((part) => !isPrivate(part)).join(" - ");
-  let company = tidy(first);
+  const [first = "", ...others] = raw.replace(EMAIL, " ").split(/\s+[-\u2013\u2014|]\s+/);
+  let company = tidy(withoutNotes(first));
+  // The company may itself be called Visa, so only later parts and brackets are dropped for being a bare "visa".
+  const dropBare = (s: string) => s.replace(/[([]([^()[\]]*)[)\]]/g, (group, inner) => (ONLY_NOTE.test(tidy(inner)) ? " " : group));
+  company = tidy(dropBare(company));
+  let rest = others.map((part) => tidy(dropBare(withoutNotes(part)))).filter((part) => part && !ONLY_NOTE.test(part)).join(" - ");
 
   let location: string | null = null;
   const takeLocation = (s: string) => {

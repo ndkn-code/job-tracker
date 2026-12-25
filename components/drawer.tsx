@@ -13,10 +13,10 @@ function headline(job: Job, today: string): [string, string, string] {
   const waiting = daysWaiting(job, today);
   const reply = daysToReply(job);
   const applied = job.applied_on ? `Applied ${numericDate(job.applied_on)}` : "Date unknown";
-  if (!job.applied) return [job.status, "", "Not applied yet, so it is not in any rate"];
+  if (!job.applied) return [job.status, "", "Not applied, so it is not in any rate"];
   if (waiting !== null) return [String(waiting), waiting === 1 ? "day waiting" : "days waiting", `${applied} · no reply yet`];
   if (reply !== null) return [String(reply), reply === 1 ? "day to first reply" : "days to first reply", `${applied} · replied ${numericDate(job.first_reply_on!)}`];
-  if (job.replied) return ["Replied", "", `${applied} · reply date not recorded`];
+  if (job.replied) return ["Replied", "", `${applied} · ${job.first_reply_on ? `replied ${numericDate(job.first_reply_on)}` : "reply date not recorded"}`];
   return [job.phase === "open" ? "Waiting" : job.status, "", job.phase === "open" ? "Date unknown · no reply yet" : `${applied} · closed without a reply`];
 }
 
@@ -28,10 +28,11 @@ function dueNote(job: Job, today: string): string {
 }
 
 export function Drawer({ job, onClose, planeUrl }: { job: Job; onClose: () => void; planeUrl: string | null }) {
-  const { jobs, today, toast } = useBoard();
+  const { snapshot, today, toast } = useBoard();
   const panel = useRef<HTMLDivElement>(null);
   const track = job.tracks[0];
-  const sameTrack = useMemo(() => jobs.filter((j) => j.tracks.includes(track)), [jobs, track]);
+  // Every job of the track, because this panel can be opened for a job that the filters hide.
+  const sameTrack = useMemo(() => snapshot.jobs.filter((j) => j.tracks.includes(track)), [snapshot.jobs, track]);
   const weeks = byWeek(sameTrack, today, 12);
   const ends = outcomes(sameTrack).filter((o) => o.jobs > 0);
   const [big, unit, note] = headline(job, today);
@@ -77,8 +78,8 @@ export function Drawer({ job, onClose, planeUrl }: { job: Job; onClose: () => vo
 
         <h3 className="label">Details</h3>
         <dl className="facts">
-          <div><dt>Applied</dt><dd className="num">{job.applied_on ? numericDate(job.applied_on) : job.applied ? "Date unknown" : "Not applied"}</dd></div>
-          <div><dt>Follow-up due</dt><dd className="num">{job.follow_up_on ? <>{numericDate(job.follow_up_on)}<small>{dueNote(job, today)}</small></> : job.phase === "open" && !job.applied_on ? "Date unknown" : "None"}</dd></div>
+          <div><dt>Applied</dt><dd className="num">{!job.applied ? "Not applied" : job.applied_on ? numericDate(job.applied_on) : "Date unknown"}</dd></div>
+          <div><dt>Follow-up due</dt><dd className="num">{job.follow_up_on ? <>{numericDate(job.follow_up_on)}<small>{dueNote(job, today)}</small></> : job.phase === "open" && job.in_plane && !job.applied_on ? "Date unknown" : "None"}</dd></div>
           <div><dt>Track</dt><dd>{job.tracks.join(", ")}</dd></div>
           <div><dt>Job site</dt><dd><span className="tag">{job.site}</span></dd></div>
           <div><dt>Outreach</dt><dd>{{ none: "None", sent: "Sent", replied: "Sent, and they wrote back" }[job.outreach]}</dd></div>

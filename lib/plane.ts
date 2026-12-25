@@ -141,7 +141,8 @@ export async function readPlane(config: PlaneConfig, deps: PlaneDeps = {}): Prom
         if (error instanceof SyncError) throw error;
         failure = "plane_network";
       }
-      if (attempt >= MAX_TRIES) throw new SyncError(failure);
+      // A rate limit clears by itself, so only the time budget ends that wait.
+      if (attempt >= MAX_TRIES && failure !== "plane_rate_limited") throw new SyncError(failure);
       await waitUntil(retryAt, failure);
     }
   }
@@ -151,11 +152,15 @@ export async function readPlane(config: PlaneConfig, deps: PlaneDeps = {}): Prom
     const found = new Map<string, Json>();
     const cursors = new Set<string>();
     let cursor: string | undefined;
+    let expected: unknown;
     for (let page = 0; page < MAX_PAGES; page++) {
       const body = await get(path, { ...params, per_page: String(PAGE_SIZE), ...(cursor ? { cursor } : {}) });
       if (!Array.isArray(body.results) || typeof body.next_page_results !== "boolean") {
         throw new SyncError("plane_shape");
       }
+      // An item added or deleted between pages shifts the rest, so one could be missed without a short count.
+      if (page === 0) expected = body.total_results;
+      else if (body.total_results !== expected) throw new SyncError("plane_incomplete");
       for (const entry of body.results) {
         const row = record(entry);
         found.set(uuid(row.id), row);

@@ -56,6 +56,9 @@ Names are in `.env.example`.
   `in_plane = false`, so archiving old rejections does not bend the rates. It leaves the follow-up list.
   To stop counting a job, label it `reference (not a job)` and let one sync run before deleting it in Plane.
 - An unknown state is stored as `Other`.
+- An item added or deleted while the pages are being read stops that run. The next one picks it up.
+- Recreating the Plane project gives every item a new id, and syncs then fail with `database` because the old rows
+  still hold the same job numbers. The old rows then need a migration to the new ids before the next sync.
 - Rate limits: it waits for the reset time Plane sends, within a 90 second budget.
 - Responses: `200` ok, `202` already running, `401` wrong secret, `502` failed with a short code. The code is
   also saved in `sync_runs.error_code`.
@@ -77,7 +80,8 @@ If the database is down the count is kept in memory instead. Every page, action 
 
 The description is read in memory for one thing, the hostname of the posting link, and then dropped. The
 stored fields are the columns of `applications`, nothing else. Emails and sponsorship or visa wording are
-removed from titles. A person's name typed into a title cannot be detected, so keep names out of titles.
+removed from titles. A person's name typed into a title cannot be detected, nor can unusual visa wording, so keep both
+out of titles.
 Errors are short codes, never response bodies.
 
 ## Metrics

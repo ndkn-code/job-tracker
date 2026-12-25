@@ -45,6 +45,32 @@ test("records each status change once", async () => {
   expect(fact).toEqual({ status: "Rejected", positive_reply: true });
 });
 
+test("the first reply date is unknown when the reply came before recording began", async () => {
+  const plane = copy();
+  plane.items[0].state = "Interviewing";
+  await sync(db, plane);
+  plane.items[0].state = "Rejected";
+  plane.items[1].state = "Submitted";
+  await sync(db, plane);
+  plane.items[1].state = "Assessment";
+  await sync(db, plane);
+  const rows = await db.query(
+    "select identifier, first_reply_on::text as d from application_board where identifier in ('DEMO-1', 'DEMO-2') order by 1",
+  );
+  expect(rows).toEqual([{ identifier: "DEMO-1", d: null }, { identifier: "DEMO-2", d: "2026-03-31" }]);
+});
+
+test("an item deleted between pages stops the run", async () => {
+  const plane = new FakePlane([...ITEMS, ...manyItems(230)]);
+  await sync(db, plane);
+  plane.intercept = (url) => {
+    if (url.pathname.endsWith("/work-items/") && url.searchParams.get("cursor") === "100:1:0") plane.items = plane.items.slice(1);
+    return undefined;
+  };
+  expect(await sync(db, plane)).toEqual({ status: "failed", code: "plane_incomplete" });
+  expect(await db.query("select count(*)::int as n from applications where not in_plane")).toEqual([{ n: 0 }]);
+});
+
 test("a failure part way through the pages changes no rows", async () => {
   const plane = new FakePlane([...ITEMS, ...manyItems(230)]);
   await sync(db, plane);

@@ -19,7 +19,7 @@ export function FollowUps() {
       { id: "later", name: "Later", jobs: open.filter((j) => j.follow_up_on! > soon) },
     ];
   }, [jobs, today]);
-  const unknown = jobs.filter((j) => j.status === "Submitted" && j.phase === "open" && !j.applied_on).length;
+  const unknown = jobs.filter((j) => j.status === "Submitted" && j.phase === "open" && j.in_plane && !j.applied_on).length;
   return (
     <>
       <PageTitle icon="clock" title="Follow-ups">Submitted with no reply after {FOLLOW_UP_DAYS} days, oldest first.</PageTitle>
@@ -88,6 +88,7 @@ export function Analytics() {
   const { jobs, today } = useBoard();
   const oldest = jobs.reduce((min, j) => (j.applied && j.applied_on && j.applied_on < min ? j.applied_on : min), today);
   const weeks = byWeek(jobs, today, Math.max(12, Math.min(26, Math.floor(daysBetween(oldest, today) / 7) + 2)));
+  const undated = jobs.filter((j) => j.applied && !j.applied_on).length;
   return (
     <>
       <PageTitle icon="chart" title="Analytics">How applications turn into replies, <LastSync />.</PageTitle>
@@ -96,9 +97,9 @@ export function Analytics() {
         <div className="halves">
           <Funnel />
           <section className="card">
-            <div className="card-head"><h2>Applications per week</h2><span className="push"><WeekLegend /></span></div>
+            <div className="card-head"><h2>Applications per week <span className="muted">· last {weeks.length}</span></h2><span className="push"><WeekLegend /></span></div>
             <div className="pad"><WeekChart weeks={weeks} height={150} label="Applications per week" /><WeekTable weeks={weeks} /></div>
-            <p className="foot">The amber line marks how many of that week&apos;s applications got a reply. Weeks start on Monday.</p>
+            <p className="foot">The amber line marks how many of that week&apos;s applications got a reply. Weeks start on Monday.{undated > 0 && ` ${plural(undated, "job")} with an unknown date ${undated === 1 ? "is" : "are"} not shown.`}</p>
           </section>
         </div>
         <div className="thirds">
