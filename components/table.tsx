@@ -11,7 +11,7 @@ import { matches } from "./search.tsx";
 import { useBoard } from "./shell.tsx";
 
 const PAGE = 50;
-export type TableTab = { id: string; name: string; jobs: Job[] };
+export type TableTab = { id: string; name: string; jobs: Job[]; empty?: string };
 
 function Waiting({ job, today }: { job: Job; today: string }) {
   if (job.phase !== "open") {
@@ -50,9 +50,14 @@ function Row({ job, leaving }: { job: Job; leaving?: number }) {
 
 function FilterPanel({ onClose }: { onClose: () => void }) {
   const { filters, setFilters, today, jobs } = useBoard();
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   const presets = [["All", ""], ["30 days", addDays(today, -29)], ["90 days", addDays(today, -89)]] as const;
   return (
-    <div className="pop filter" role="dialog" aria-label="Filters">
+    <div className="pop filter" role="dialog" aria-label="Filters" tabIndex={-1} ref={panel}>
       <fieldset>
         <legend>Date applied</legend>
         <div className="presets">
@@ -79,7 +84,7 @@ function FilterPanel({ onClose }: { onClose: () => void }) {
       <label><input type="checkbox" checked={filters.backfilled} onChange={(e) => setFilters({ ...filters, backfilled: e.target.checked })} />Include backfilled jobs</label>
       <footer>
         <button className="link" type="button" onClick={() => setFilters(NO_FILTERS)}>Clear</button>
-        <span>{plural(jobs.length, "job")} on every page</span>
+        <span>{plural(jobs.filter((j) => j.applied).length, "application")}</span>
         <button className="btn solid" type="button" onClick={onClose}>Done</button>
       </footer>
     </div>
@@ -90,13 +95,14 @@ const COLUMNS = ["Company", "Role", "Track", "Days waiting", "Applied", "Job sit
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function JobTable({ title, tabs, empty }: { title: string; tabs: TableTab[]; empty: string }) {
-  const { query, setQuery, filters, exportCsv } = useBoard();
+  const { snapshot, query, setQuery, filters, exportCsv } = useBoard();
   const [tabId, setTab] = useState(tabs[0].id);
   const [limit, setLimit] = useState(PAGE);
   const [filtering, setFiltering] = useState(false);
   const [leaving, setLeaving] = useState<{ job: Job; top: number }[]>([]);
   const body = useRef<HTMLDivElement>(null);
   const tools = useRef<HTMLDivElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const before = useRef<Map<string, number> | null>(null);
   const search = useDeferredValue(query);
@@ -104,6 +110,7 @@ export function JobTable({ title, tabs, empty }: { title: string; tabs: TableTab
   const tab = tabs.find((t) => t.id === tabId) ?? tabs[0];
   const list = tab.jobs.filter((j) => matches(j, search));
   const rows = list.slice(0, limit);
+  const unapplied = search.trim() && !list.length ? snapshot.jobs.filter((j) => !j.applied && matches(j, search)).length : 0;
   const active = filters.tracks.length + (filters.from || filters.to ? 1 : 0) + (filters.backfilled ? 0 : 1);
 
   const place = () => {
@@ -154,7 +161,9 @@ export function JobTable({ title, tabs, empty }: { title: string; tabs: TableTab
   useEffect(() => {
     if (!filtering) return;
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !tools.current?.contains(e.target as Node)) setFiltering(false);
+      if (e instanceof KeyboardEvent ? e.key !== "Escape" : tools.current?.contains(e.target as Node)) return;
+      setFiltering(false);
+      if (e instanceof KeyboardEvent) filterButton.current?.focus();
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", close);
@@ -191,11 +200,11 @@ export function JobTable({ title, tabs, empty }: { title: string; tabs: TableTab
             <Icon name="search" size={13} width={1.4} /><span className="sr">Search this table</span>
             <input type="search" placeholder="Search company, role, site..." value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} />
           </label>
-          <button className="btn quiet" type="button" aria-expanded={filtering} aria-haspopup="dialog" onClick={() => setFiltering(!filtering)}>
+          <button className="btn quiet" type="button" ref={filterButton} aria-expanded={filtering} aria-haspopup="dialog" onClick={() => setFiltering(!filtering)}>
             <Icon name="filter" />Filter{active > 0 && <span className="count">{active}</span>}
           </button>
           <button className="btn quiet" type="button" disabled={!list.length} onClick={() => exportCsv(list)}><Icon name="upload" /><span className="hide-phone">Export</span><span className="sr"> this tab</span></button>
-          {filtering && <FilterPanel onClose={() => setFiltering(false)} />}
+          {filtering && <FilterPanel onClose={() => { setFiltering(false); filterButton.current?.focus(); }} />}
         </div>
       </div>
       <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab.id}`}>
@@ -208,7 +217,8 @@ export function JobTable({ title, tabs, empty }: { title: string; tabs: TableTab
         </div>
         {!list.length && (
           <div className="empty">
-            <b>{search.trim() ? `Nothing matches "${search.trim()}"` : empty}</b>
+            <b>{search.trim() ? `Nothing matches "${search.trim()}"` : (tab.empty ?? empty)}</b>
+            {unapplied > 0 && <span>{unapplied === 1 ? "1 match was never applied to, so it is" : `${unapplied} matches were never applied to, so they are`} not listed here.</span>}
             {active > 0 && <span>Some jobs are hidden by the filters.</span>}
             {search.trim() && <button className="btn" type="button" onClick={() => setQuery("")}>Clear search</button>}
           </div>

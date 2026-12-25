@@ -67,7 +67,7 @@ function Breakdown() {
 }
 
 export function Overview() {
-  const { snapshot, jobs, today } = useBoard();
+  const { snapshot, jobs, today, tableKey } = useBoard();
   const t = totals(jobs, today);
   // Latest activity first, so a new reply is at the top. Unknown dates go last.
   const applied = useMemo(() => {
@@ -89,13 +89,13 @@ export function Overview() {
         ) : (
           <>
             <div className="stats">
-              <Stat icon="send" color="#177bff" title="Applied" value={t.applied}>{t.thisWeek} this week{t.dateUnknown > 0 && ` · ${t.dateUnknown} date unknown`}</Stat>
+              <Stat icon="send" color="#177bff" title="Applied" value={t.applied}>{t.thisWeek} this week{t.dateUnknown > 0 && ` · ${t.dateUnknown} undated`}</Stat>
               <Stat icon="reply" color={COLORS.green} title="Reply rate" value={replyRate === null ? "Too few" : `${replyRate}%`}>{t.replied} of {t.applied} replied</Stat>
               <Stat icon="clock" color={COLORS.amber} title="Follow-ups due" value={t.due}>{t.dueSoon} more in the next 7 days</Stat>
               <Stat icon="people" color={COLORS.violet} title="Interviewing" value={t.interviewing}>{plural(t.assessments, "assessment")} open</Stat>
             </div>
             <div className="pair"><Calendar jobs={jobs} today={today} /><Breakdown /></div>
-            <JobTable title="All applications" tabs={tabs} empty="No applications in this tab" />
+            <JobTable key={tableKey} title="All applications" tabs={tabs} empty="No applications in this tab" />
           </>
         )}
       </div>

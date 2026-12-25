@@ -13,8 +13,9 @@ export function FollowUps() {
   const tabs = useMemo(() => {
     const open = jobs.filter((j) => j.follow_up_on).sort((a, b) => (a.applied_on! < b.applied_on! ? -1 : 1));
     const soon = addDays(today, 7);
+    const due = open.filter((j) => j.follow_up_on! <= today);
     return [
-      { id: "due", name: "Due now", jobs: open.filter((j) => j.follow_up_on! <= today) },
+      { id: "due", name: "Due now", jobs: due, empty: open.length > due.length ? `Nothing due yet. ${open.length - due.length} coming up.` : undefined },
       { id: "soon", name: "Next 7 days", jobs: open.filter((j) => j.follow_up_on! > today && j.follow_up_on! <= soon) },
       { id: "later", name: "Later", jobs: open.filter((j) => j.follow_up_on! > soon) },
     ];
@@ -22,7 +23,7 @@ export function FollowUps() {
   const unknown = jobs.filter((j) => j.status === "Submitted" && j.phase === "open" && j.in_plane && !j.applied_on).length;
   return (
     <>
-      <PageTitle icon="clock" title="Follow-ups">Submitted with no reply after {FOLLOW_UP_DAYS} days, oldest first.</PageTitle>
+      <PageTitle icon="clock" title="Follow-ups" exports={tabs.flatMap((t) => t.jobs)}>Submitted with no reply after {FOLLOW_UP_DAYS} days, oldest first.</PageTitle>
       <div className="body">
         <Notices />
         <JobTable title="Follow-ups" tabs={tabs} empty="No follow-ups here" />

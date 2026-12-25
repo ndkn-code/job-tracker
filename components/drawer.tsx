@@ -35,6 +35,9 @@ export function Drawer({ job, onClose, planeUrl }: { job: Job; onClose: () => vo
   const sameTrack = useMemo(() => snapshot.jobs.filter((j) => j.tracks.includes(track)), [snapshot.jobs, track]);
   const weeks = byWeek(sameTrack, today, 12);
   const ends = outcomes(sameTrack).filter((o) => o.jobs > 0);
+  const undated = sameTrack.filter((j) => j.applied && !j.applied_on).length;
+  // The ID comes first, because a long role is cut off at the end.
+  const about = [job.identifier, job.role, job.location].filter(Boolean).join(" · ");
   const [big, unit, note] = headline(job, today);
 
   useEffect(() => {
@@ -58,8 +61,8 @@ export function Drawer({ job, onClose, planeUrl }: { job: Job; onClose: () => vo
       <header>
         <Tile name={job.company} size="lg" />
         <div style={{ minWidth: 0 }}>
-          <h2 id="drawer-title" className="clip">{job.company}</h2>
-          <p className="two">{[job.role, job.location, job.identifier].filter(Boolean).join(" · ")}</p>
+          <h2 id="drawer-title" className="clip" title={job.company}>{job.company}</h2>
+          <p className="two" title={about}>{about}</p>
         </div>
         <button className="square" type="button" aria-label="Close" onClick={onClose}><Icon name="close" size={12} /></button>
       </header>
@@ -74,6 +77,7 @@ export function Drawer({ job, onClose, planeUrl }: { job: Job; onClose: () => vo
           <div className="plot-head"><h3 style={{ fontSize: "inherit" }}>{track} · last 12 weeks</h3><WeekLegend /></div>
           <WeekChart weeks={weeks} label={`${track} applications per week`} />
           <WeekTable weeks={weeks} />
+          {undated > 0 && <p className="muted" style={{ fontSize: 11.6 }}>{plural(undated, "application")} with no date {undated === 1 ? "is" : "are"} not shown.</p>}
         </section>
 
         <h3 className="label">Details</h3>

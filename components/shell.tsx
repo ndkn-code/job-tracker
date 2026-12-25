@@ -23,6 +23,10 @@ type Board = {
   setFilters: (f: Filters) => void;
   query: string;
   setQuery: (q: string) => void;
+  /** Searches the main table from the top bar: every job, from its first tab. */
+  searchTable: (q: string) => void;
+  /** Changes when searchTable is used, so the table starts again on its first tab. */
+  tableKey: number;
   open: (job: Job) => void;
   toast: (title: string, detail: string, bad?: boolean) => void;
   refresh: () => void;
@@ -64,6 +68,7 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
   const [now, setNow] = useState(serverNow);
   const [filters, setFilters] = useState(NO_FILTERS);
   const [query, setQuery] = useState("");
+  const [tableKey, setTableKey] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [note, setNote] = useState<Toast | null>(null);
   const [nav, setNav] = useState(false);
@@ -71,6 +76,15 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
   const [refreshing, startRefresh] = useTransition();
   const opener = useRef<HTMLElement | null>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const side = useRef<HTMLElement>(null);
+  const burger = useRef<HTMLButtonElement>(null);
+  const [lastPath, setLastPath] = useState(path);
+  if (path !== lastPath) {
+    // Back and Forward must not leave a job or the menu open over another page.
+    setLastPath(path);
+    setSelected(null);
+    setNav(false);
+  }
 
   useEffect(() => {
     let loaded = Date.now();
@@ -101,7 +115,9 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
     if (!nav && !account) return;
     const close = (e: Event) => {
       if (e instanceof KeyboardEvent ? e.key === "Escape" : !menu.current?.contains(e.target as Node)) setAccount(false);
-      if (e instanceof KeyboardEvent && e.key === "Escape") setNav(false);
+      const at = e.target as Node;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !side.current?.contains(at) && !burger.current?.contains(at)) setNav(false);
+      if (nav && e instanceof KeyboardEvent && e.key === "Escape") burger.current?.focus();
     };
     document.addEventListener("keydown", close);
     document.addEventListener("pointerdown", close);
@@ -111,6 +127,10 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
     };
   }, [nav, account]);
 
+  useEffect(() => {
+    if (nav) side.current?.querySelector<HTMLElement>(".side-close")?.focus();
+  }, [nav]);
+
   const today = todayAt(now);
   const jobs = useMemo(() => applyFilters(snapshot.jobs, filters), [snapshot.jobs, filters]);
   const toast = useCallback((title: string, detail: string, bad = false) => setNote({ id: Date.now(), title, detail, bad }), []);
@@ -118,6 +138,13 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
     opener.current = document.activeElement as HTMLElement | null;
     setSelected(job.identifier);
   }, []);
+  const searchTable = useCallback((q: string) => {
+    setQuery(q);
+    setTableKey((k) => k + 1);
+    if (path !== "/") return router.push("/#applications");
+    // The address is already this page, so a link would not scroll.
+    requestAnimationFrame(() => document.getElementById("applications")?.scrollIntoView({ block: "start" }));
+  }, [path, router]);
   const close = useCallback(() => {
     setSelected(null);
     // The page behind is inert until React has closed the drawer.
@@ -146,12 +173,13 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
 
   const job = snapshot.jobs.find((j) => j.identifier === selected) ?? null;
   const due = snapshot.jobs.filter((j) => isDue(j, today)).length;
-  const board: Board = { snapshot, jobs, now, today, filters, setFilters, query, setQuery, open, toast, refresh, refreshing, exportCsv };
+  const board: Board = { snapshot, jobs, now, today, filters, setFilters, query, setQuery, searchTable, tableKey, open, toast, refresh, refreshing, exportCsv };
 
   return (
     <Context value={board}>
       <div className="frame">
-        <aside className={`side ${nav ? "open" : ""}`} inert={job !== null}>
+        <aside className={`side ${nav ? "open" : ""}`} inert={job !== null} ref={side}>
+          <button className="square side-close" type="button" aria-label="Close menu" onClick={() => { setNav(false); burger.current?.focus(); }}><Icon name="close" size={13} /></button>
           <Link className="brand" href="/" onClick={() => setNav(false)}>
             <Mark />
             <span style={{ all: "unset" }}><b>Job Tracker</b><span>Private</span></span>
@@ -172,7 +200,7 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
         </aside>
         <div className="main" inert={job !== null}>
           <div className="top">
-            <button className="square burger" type="button" aria-label={nav ? "Close menu" : "Open menu"} aria-expanded={nav} onClick={() => setNav(!nav)}>
+            <button className="square burger" type="button" ref={burger} aria-label={nav ? "Close menu" : "Open menu"} aria-expanded={nav} onClick={() => setNav(!nav)}>
               <Icon name={nav ? "close" : "menu"} />
             </button>
             <Search />
@@ -183,7 +211,7 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
               {account && <div className="pop menu"><button type="button" onClick={() => logout()}><Icon name="out" />Sign out</button></div>}
             </div>
           </div>
-          <main className="scroll" onPointerDown={() => nav && setNav(false)}>{children}</main>
+          <main className="scroll" id="main" tabIndex={-1}>{children}</main>
         </div>
         {job && (
           <>
@@ -205,15 +233,15 @@ export function Shell({ snapshot, serverNow, planeUrl, children }: {
   );
 }
 
-export function PageTitle({ icon, title, children }: { icon: IconName; title: string; children: React.ReactNode }) {
+export function PageTitle({ icon, title, exports, children }: { icon: IconName; title: string; exports?: Job[]; children: React.ReactNode }) {
   const { jobs, exportCsv, refresh, refreshing } = useBoard();
-  const applied = jobs.filter((j) => j.applied);
+  const list = exports ?? jobs.filter((j) => j.applied);
   return (
     <header className="title">
       <span className="icon"><Icon name={icon} size={17} width={1.5} /></span>
       <div><h1>{title}</h1><p>{children}</p></div>
       <div className="actions">
-        <button className="btn" type="button" disabled={!applied.length} onClick={() => exportCsv(applied)}><Icon name="download" />Export CSV</button>
+        <button className="btn" type="button" disabled={!list.length} onClick={() => exportCsv(list)}><Icon name="download" />Export CSV</button>
         <button className="btn solid" type="button" disabled={refreshing} onClick={refresh}>
           <span className={refreshing ? "spin" : ""}><Icon name="sync" width={1.5} /></span>{refreshing ? "Refreshing" : "Refresh now"}
         </button>
@@ -225,7 +253,8 @@ export function PageTitle({ icon, title, children }: { icon: IconName; title: st
 /** Things to know before reading the numbers: stale data and active filters. */
 export function Notices() {
   const { snapshot, now, filters, setFilters, jobs, refresh, refreshing } = useBoard();
-  const hidden = snapshot.jobs.length - jobs.length;
+  const applied = (list: Job[]) => list.filter((j) => j.applied).length;
+  const hidden = applied(snapshot.jobs) - applied(jobs);
   const active = filters.tracks.length || filters.from || filters.to || !filters.backfilled;
   const last = snapshot.last_ok_at;
   return (
@@ -244,8 +273,8 @@ export function Notices() {
           {filters.from && <span>From {filters.from}</span>}
           {filters.to && <span>To {filters.to}</span>}
           {!filters.backfilled && <span>Without backfilled jobs</span>}
-          {plural(hidden, "job")} hidden
-          <button className="link" type="button" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>
+          {plural(hidden, "application")} hidden
+          <button className="link" type="button" onClick={() => { setFilters(NO_FILTERS); document.getElementById("main")?.focus({ preventScroll: true }); }}>Clear filters</button>
         </div>
       ) : null}
     </>

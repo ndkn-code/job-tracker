@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Job } from "../lib/board.ts";
 import { Tile, isFollowUp } from "./bits.tsx";
@@ -20,13 +19,12 @@ function Marked({ text, query }: { text: string; query: string }) {
 
 /** Searches every job, whatever the filters say. */
 export function Search() {
-  const { snapshot, today, open, setQuery } = useBoard();
+  const { snapshot, today, open, searchTable } = useBoard();
   const [text, setText] = useState("");
   const [shown, setShown] = useState(false);
   const [at, setAt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const router = useRouter();
   const id = useId();
   const q = text.trim();
   // Company names that start with the text, then ones that contain it, then other fields.
@@ -57,9 +55,8 @@ export function Search() {
   const choose = (i: number) => {
     setShown(false);
     if (i < found.length) return open(found[i]);
-    setQuery(q);
     setText("");
-    router.push("/#applications");
+    searchTable(q);
   };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") setShown(false);
@@ -83,7 +80,7 @@ export function Search() {
           ref={input} type="search" autoComplete="off" placeholder="Search applications..." value={text}
           role="combobox" aria-expanded={visible} aria-controls={`${id}-list`} aria-autocomplete="list"
           aria-activedescendant={visible ? `${id}-${at}` : undefined}
-          onChange={(e) => { setText(e.target.value); setAt(0); setShown(true); }} onFocus={() => setShown(true)}
+          onChange={(e) => { setText(e.target.value); setAt(0); setShown(true); }} onClick={() => setShown(true)}
           onBlur={(e) => !box.current?.contains(e.relatedTarget) && setShown(false)} onKeyDown={onKey}
         />
       </label>
