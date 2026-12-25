@@ -101,6 +101,7 @@ Reference items are left out everywhere.
 - Outreach means the label `outreach: sent` or `outreach: replied`. A reply to outreach is not a reply to the
   application.
 - The job site is `Other` when there is no link or the host is not a known one.
+  A `gh_jid` in a link to a company's own site means Greenhouse.
 - "Today" is the date in Chicago (`app_today()`).
 
 ### Tabs in the table

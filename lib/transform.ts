@@ -9,7 +9,8 @@ export type Status = (typeof STATUSES)[number] | "Other";
 export const TRACKS = ["APM-PM", "Data Analyst", "Business Analyst", "Data Scientist"] as const;
 
 export type Site =
-  | "Greenhouse" | "Ashby" | "Lever" | "SmartRecruiters" | "Workday" | "LinkedIn" | "iCIMS" | "Other";
+  | "Greenhouse" | "Ashby" | "Lever" | "SmartRecruiters" | "Workday" | "LinkedIn" | "iCIMS"
+  | "Workable" | "Rippling" | "Other";
 
 /** Exactly what is stored. The description is not in this type, so it cannot reach the database. */
 export type ApplicationRecord = {
@@ -43,6 +44,8 @@ const SITE_HOSTS: [string, Site][] = [
   ["myworkdaysite.com", "Workday"],
   ["workday.com", "Workday"],
   ["icims.com", "iCIMS"],
+  ["workable.com", "Workable"],
+  ["ats.rippling.com", "Rippling"],
   ["linkedin.com", "LinkedIn"],
 ];
 
@@ -52,7 +55,7 @@ export function siteFromDescription(html: string): Site {
   for (const match of html.matchAll(/https?:\/\/[^\s"'<>)\]]+/gi)) {
     let url: URL;
     try {
-      url = new URL(match[0]);
+      url = new URL(match[0].replaceAll("&amp;", "&"));
     } catch {
       continue;
     }
@@ -63,6 +66,9 @@ export function siteFromDescription(html: string): Site {
       if (!/^\/(in|pub)\//i.test(url.pathname)) sawLinkedIn = true;
     } else if (site) {
       return site;
+    } else if (/^\d+$/.test(url.searchParams.get("gh_jid") ?? "")) {
+      // A Greenhouse posting shown on the company's own site.
+      return "Greenhouse";
     }
   }
   return sawLinkedIn ? "LinkedIn" : "Other";
