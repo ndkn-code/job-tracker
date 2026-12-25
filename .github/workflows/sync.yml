@@ -1,0 +1,31 @@
+name: Hourly sync
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the sync URL
+        env:
+          SYNC_URL: ${{ secrets.SYNC_URL }}
+          SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
+        # The log is public: print only the outcome, never a response body or an error from curl.
+        run: |
+          code=$(printf 'Authorization: Bearer %s' "$SYNC_SECRET" |
+            curl --silent --output /dev/null --write-out '%{http_code}' --max-time 150 \
+              --request POST --header @- "$SYNC_URL" 2>/dev/null) || code=000
+          case "$code" in
+            200|202) echo "sync OK" ;;
+            *) echo "sync failed"; exit 1 ;;
+          esac
